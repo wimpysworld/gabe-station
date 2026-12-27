@@ -85,6 +85,30 @@ The first boot expands the storage partition to fill the disk. The console keeps
 
 `/storage/system/format` records the version of this layout. A release that needs a different version stops before the session starts, and leaves the data unchanged. The boot also stops if the storage partition is missing.
 
+## Updates
+
+`gabeStation.update` stages a signed release in the free slot. No host enables it yet, because no release feed exists. [docs/updates.md](docs/updates.md) explains the trust rules and the order of the writes.
+
+| Command | Effect |
+| --- | --- |
+| `systemctl start gabe-station-update@check` | Looks for a newer release |
+| `systemctl start gabe-station-update@stage` | Installs it in the free slot. The console never restarts by itself |
+| `systemctl status gabe-station-update@stage` | Shows the progress in per cent |
+
+The last result is in `/run/gabe-station/state`:
+
+| Result | Meaning |
+| --- | --- |
+| `offline` | The feed did not answer |
+| `refused` | The feed has no valid signature from a trusted key, or cannot be read |
+| `current <version>` | There is nothing newer |
+| `available <version>` | A newer release exists |
+| `downloading <version>` | The release is on its way to the free slot |
+| `staged <version>` | The release starts at the next restart |
+| `failed <version>` | The release was not installed. Another request tries again |
+
+A feed is one directory with the files from `config.system.build.release`, their `SHA256SUMS`, and its signature `SHA256SUMS.gpg`.
+
 ## Develop
 
 Run `nix develop`, or run `direnv allow` once if you use direnv. Run `just` to list the recipes.

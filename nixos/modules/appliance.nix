@@ -4,5 +4,6 @@
     ./base.nix
     # The only paths that survive a reboot.
     ./storage.nix
+    ./update.nix
   ];
 }

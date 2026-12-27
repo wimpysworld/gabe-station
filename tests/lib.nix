@@ -5,8 +5,29 @@
   installerFor,
   vmRunner,
 }:
+let
+  # Each build makes its own test keys. Only the public part goes into an image.
+  keys =
+    pkgs.runCommand "gabe-station-test-keys"
+      {
+        nativeBuildInputs = [ pkgs.gnupg ];
+        outputs = [
+          "out"
+          "public"
+        ];
+      }
+      ''
+        for name in good wrong; do
+          mkdir -m 0700 -p $out/$name
+          GNUPGHOME=$out/$name gpg --batch --passphrase "" --quick-generate-key "$name test key" ed25519 sign never
+        done
+        GNUPGHOME=$out/good gpg --export > $public
+        rm -f $out/*/S.*
+      '';
+in
 {
-  # A release that runs a probe script after the session, and then powers off.
+  # A release that runs a probe script after the session, then the script of `start`, and then
+  # powers off.
   release =
     version: probe:
     host.extendModules {
@@ -16,6 +37,12 @@
 
           # The virtual network has no address conflicts to wait for.
           networking.dhcpcd.extraConfig = "noarp";
+
+          gabeStation.update = {
+            enable = true;
+            url = "http://10.0.2.2:8000";
+            keyring = keys.public;
+          };
 
           # initrd-parse-etc can ask for the switch to the real system just after a check has
           # failed, which cancels the emergency shell. Always ask, so that a check which does
@@ -38,7 +65,10 @@
             serviceConfig.StandardOutput = "journal+console";
             script = ''
               fail() { echo "probe failed: $1"; }
+              trap 'fail "it stopped in: $BASH_COMMAND"; systemctl poweroff' ERR
               ${probe}
+              modprobe qemu_fw_cfg
+              eval "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
               echo "probe finished: $(readlink -f /run/current-system)"
               systemctl poweroff
             '';
@@ -47,7 +77,7 @@
       ];
     };
 
-  inherit installerFor pkgs;
+  inherit installerFor keys pkgs;
 
   # Runs a script with release `one` in slot A and release `two` for slot B.
   run =
@@ -90,13 +120,13 @@
           mcopy -i "$(esp "$1")" ${two.config.system.build.uki}/*.efi ::/EFI/Linux/
         }
 
-        # boot <directory> <release> <log name> [<script that the probe can read>]
+        # boot <directory> <release> <log name> [<script to run after the probe>]
         boot() {
           echo "default gabe-station_$2.efi" > "$1/loader.conf"
           mcopy -o -i "$(esp "$1")" "$1/loader.conf" ::/loader/loader.conf
           start "$1" "$3" "''${4-}"
         }
-        # start <directory> <log name> [<script that the probe can read>]
+        # start <directory> <log name> [<script to run after the probe>]
         start() {
           : > "$1/serial.log"
           echo "''${3-}" > "$1/step"
