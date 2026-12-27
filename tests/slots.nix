@@ -24,7 +24,9 @@ let
               command -v nix nix-store nix-daemon && fail "a Nix tool is in the system path"
               ls /nix/store/*/bin/nix 2>/dev/null && fail "a Nix tool is in the store"
               [ -e /nix/var/nix/db ] && fail "a Nix database exists"
-              systemctl cat nix-daemon.service nix-daemon.socket 2>/dev/null && fail "a Nix daemon unit exists"
+              for unit in nix-daemon.service nix-daemon.socket; do
+                systemctl cat "$unit" 2>/dev/null && fail "$unit exists"
+              done
               echo "probe finished: $(readlink -f /run/current-system)"
               systemctl poweroff
             '';

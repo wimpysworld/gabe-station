@@ -20,7 +20,7 @@ writeShellApplication {
     mkdir -p "$state"
 
     if [ ! -e "$state/disk.raw" ]; then
-      zstd --decompress --sparse --quiet ${image} -o "$state/disk.raw.tmp"
+      zstd --decompress --force --sparse --quiet ${image} -o "$state/disk.raw.tmp"
       chmod 0644 "$state/disk.raw.tmp"
       mv "$state/disk.raw.tmp" "$state/disk.raw"
     fi
