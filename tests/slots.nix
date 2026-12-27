@@ -1,5 +1,5 @@
 # Boots two releases from one disk, then checks that a swapped store is refused.
-{ release, run }:
+{ release, run, ... }:
 let
   probe = ''
     touch /nix/store/probe 2>/dev/null && fail "the store is writable"

@@ -87,11 +87,7 @@ in
     compression.enable = true;
     partitions = {
       "10-esp" = {
-        contents = {
-          "/EFI/BOOT/BOOT${lib.toUpper efiArch}.EFI".source =
-            "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
-          "/EFI/Linux/${ukiFile}".source = "${config.system.build.uki}/${ukiFile}";
-        };
+        contents = config.system.build.bootFiles;
         repartConfig = {
           Type = "esp";
           Format = "vfat";
@@ -116,8 +112,14 @@ in
   };
 
   system.image = {
-    id = "gabe-station";
+    id = lib.mkDefault "gabe-station";
     version = lib.mkDefault "0.1.0";
+  };
+
+  system.build.bootFiles = {
+    "/EFI/BOOT/BOOT${lib.toUpper efiArch}.EFI".source =
+      "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
+    "/EFI/Linux/${ukiFile}".source = "${config.system.build.uki}/${ukiFile}";
   };
 
   system.build.storeImage = pkgs.callPackage "${modulesPath}/../lib/make-squashfs.nix" {

@@ -2,6 +2,7 @@
 {
   pkgs,
   host,
+  installerFor,
   vmRunner,
 }:
 {
@@ -43,12 +44,14 @@
       ];
     };
 
+  inherit installerFor pkgs;
+
   # Runs a script with release `one` in slot A and release `two` for slot B.
   run =
     {
       name,
       one,
-      two,
+      two ? one,
       script,
     }:
     pkgs.runCommand "gabe-station-${name}"
@@ -58,6 +61,7 @@
           pkgs.e2fsprogs
           pkgs.jq
           pkgs.mtools
+          pkgs.qemu_kvm
           pkgs.util-linux
           pkgs.zstd
         ];
@@ -85,6 +89,10 @@
         boot() {
           echo "default gabe-station_$2.efi" > "$1/loader.conf"
           mcopy -o -i "$(esp "$1")" "$1/loader.conf" ::/loader/loader.conf
+          start "$1" "$3"
+        }
+        # start <directory> <log name>
+        start() {
           : > "$1/serial.log"
           timeout 180 gabe-station-vm "$1" < /dev/null > /dev/null &
           vm=$!
@@ -94,7 +102,7 @@
           sleep 10 & wait -n "$vm" $! || true
           kill "$vm" 2>/dev/null || true
           wait "$vm" || true
-          tr -d '\r' < "$1/serial.log" > "$3.log"
+          tr -d '\r' < "$1/serial.log" > "$2.log"
         }
 
         abort() { cat "$1.log"; echo "FAIL: $1 $2"; exit 1; }
