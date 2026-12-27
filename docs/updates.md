@@ -30,4 +30,4 @@
 ## Space
 
 - The EFI partition of 1 GiB holds two kernel images of 41 MiB at present, and never more than two at a time.
-- `dm-verity` needs no partition of its own. The hash tree for a full 12 GiB slot is 97 MiB, and it can follow the store in the same slot. Nothing uses it yet.
+- `dm-verity` needs no partition of its own, because the hash tree can follow the store in the same slot. The largest tree is 97 MiB, so a store must then stay 97 MiB smaller than its 12 GiB slot. Nothing uses `dm-verity` yet.
