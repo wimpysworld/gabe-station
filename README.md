@@ -56,7 +56,7 @@ Use the repair when neither system slot starts. `vm-installer` is the same media
 | `bc250` | AMD BC-250 board, without board drivers yet |
 | `vm-installer`, `bc250-installer` | USB media that installs or repairs that host |
 
-The `vm` and `bc250` hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`. The media in `nixos/installer` uses the same layout.
+The `vm` and `bc250` hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`. The media in `nixos/installer` has a layout of its own, and writes the layout of the host to the disk that you choose.
 
 ## Disk layout
 

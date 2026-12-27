@@ -19,10 +19,13 @@ describe() {
     '.blockdevices[] | "\(.model // "Unknown model"), \(.size / 1e9 | floor) GB, serial \(.serial // "unknown") (\(.path))"'
 }
 
+# Prints a number that the kernel never uses again, even for a disk that looks the same.
+sequence() { lsblk --noheadings --nodeps --output DISK-SEQ "$1"; }
+
 # choose <any or installed> <message when there is no such disk>
-# Sets `disk` to the choice of the user, and `name` to its description.
+# Sets `disk` to the choice of the user, `name` to its description and `attached` to its sequence.
 choose() {
-  local paths path number
+  local paths path number names=() sequences=()
   mapfile -t paths < <(disks "$1")
   if [ ${#paths[@]} -eq 0 ]; then
     echo "$2"
@@ -32,7 +35,9 @@ choose() {
   number=0
   for path in "${paths[@]}"; do
     number=$((number + 1))
-    echo "  $number) $(describe "$path")"
+    sequences+=("$(sequence "$path")")
+    names+=("$(describe "$path")")
+    echo "  $number) ${names[-1]}"
   done
   read -rp "Disk number, or Enter to cancel: " number
   if ! [[ "$number" =~ ^[1-9][0-9]?$ ]] || [ "$number" -gt ${#paths[@]} ]; then
@@ -40,7 +45,8 @@ choose() {
     return 1
   fi
   disk="${paths[number - 1]}"
-  name="$(describe "$disk")"
+  name="${names[number - 1]}"
+  attached="${sequences[number - 1]}"
 }
 
 cancelled() { echo "Cancelled. No disk was changed."; }
@@ -65,8 +71,8 @@ write() {
   echo "$name"
   echo "$warning"
   read -rp "Type $word to continue: " answer
-  # Another disk can take the same path while the question is open.
-  if [ "$answer" != "$word" ] || [ "$(describe "$disk")" != "$name" ]; then
+  # Another disk can take the same path while a question is open.
+  if [ "$answer" != "$word" ] || [ -z "$attached" ] || [ "$(sequence "$disk")" != "$attached" ]; then
     cancelled
     return 1
   fi
