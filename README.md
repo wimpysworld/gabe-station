@@ -111,7 +111,7 @@ The last result is in `/run/gabe-station/state`:
 
 ### Trials and recovery
 
-A new release has three attempts to start. The console confirms it when the checks of the store, storage, hardware profile, graphics and session have all passed for 30 seconds. When a check fails, or does not pass within three minutes, the console restarts by itself. After the third failure, it starts the previous release.
+A new release has three attempts to start. The console confirms it when the checks of the store, storage, hardware profile, graphics and session have all passed for 30 seconds. The checks repeat until they all pass. The console restarts by itself if one then fails during the 30 seconds, or if the release is not confirmed within three minutes. After the third failure, it starts the previous release.
 
 Nothing restarts a console that hangs completely. Wait five minutes, so that the checks have time to finish. If the screen is still black or frozen, hold the power button until the console turns off, then turn it on again. Each such start uses one attempt, so the fourth start is the previous release.
 
