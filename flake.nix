@@ -57,6 +57,7 @@
         in
         {
           installer = import ./tests/installer.nix testLib;
+          pairing = import ./tests/pairing.nix testLib;
           slots = import ./tests/slots.nix testLib;
           storage = import ./tests/storage.nix testLib;
         };

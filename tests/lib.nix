@@ -14,6 +14,9 @@
         {
           system.image.version = version;
 
+          # The virtual network has no address conflicts to wait for.
+          networking.dhcpcd.extraConfig = "noarp";
+
           # initrd-parse-etc can ask for the switch to the real system just after a check has
           # failed, which cancels the emergency shell. Always ask, so that a check which does
           # not hold is found every time.
@@ -52,6 +55,7 @@
       name,
       one,
       two ? one,
+      packages ? [ ],
       script,
     }:
     pkgs.runCommand "gabe-station-${name}"
@@ -64,7 +68,8 @@
           pkgs.qemu_kvm
           pkgs.util-linux
           pkgs.zstd
-        ];
+        ]
+        ++ packages;
         requiredSystemFeatures = [ "kvm" ];
       }
       ''
@@ -85,21 +90,22 @@
           mcopy -i "$(esp "$1")" ${two.config.system.build.uki}/*.efi ::/EFI/Linux/
         }
 
-        # boot <directory> <release> <log name>
+        # boot <directory> <release> <log name> [<script that the probe can read>]
         boot() {
           echo "default gabe-station_$2.efi" > "$1/loader.conf"
           mcopy -o -i "$(esp "$1")" "$1/loader.conf" ::/loader/loader.conf
-          start "$1" "$3"
+          start "$1" "$3" "''${4-}"
         }
-        # start <directory> <log name>
+        # start <directory> <log name> [<script that the probe can read>]
         start() {
           : > "$1/serial.log"
-          timeout 180 gabe-station-vm "$1" < /dev/null > /dev/null &
+          echo "''${3-}" > "$1/step"
+          timeout 180 gabe-station-vm "$1" -fw_cfg "name=opt/step,file=$1/step" < /dev/null > /dev/null &
           vm=$!
           # A refused boot never powers off, so stop at the emergency shell.
-          while kill -0 "$vm" 2>/dev/null && ! grep -q "emergency mode" "$1/serial.log"; do sleep 1; done
+          while kill -0 "$vm" 2>/dev/null && ! grep -qE "emergency mode|cut the power" "$1/serial.log"; do sleep 0.5; done
           # Leave time for a boot that wrongly continues to start the session.
-          sleep 10 & wait -n "$vm" $! || true
+          grep -q "cut the power" "$1/serial.log" || { sleep 10 & wait -n "$vm" $! || true; }
           kill "$vm" 2>/dev/null || true
           wait "$vm" || true
           tr -d '\r' < "$1/serial.log" > "$2.log"
