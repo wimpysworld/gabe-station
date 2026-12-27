@@ -8,7 +8,7 @@ The project is in early development. The image boots in a virtual machine with a
 
 You need [Nix](https://nixos.org/download/) with flakes enabled on `x86_64-linux`. You do not need a BC-250.
 
-Check that every host evaluates, and boot both system slots in QEMU. This needs KVM:
+Check that every host evaluates, and test the system slots, the storage and the installer in QEMU. This needs KVM:
 
 ```sh
 nix flake check
@@ -28,14 +28,35 @@ nix run .#vm
 
 Press `Ctrl-A`, then `X` to stop it. The `.vm` directory keeps the disk, the firmware state and the serial log of the last boot. Delete it to start again from a new image.
 
+## Install from USB
+
+The installer has run only in QEMU. Do not use it on a real disk yet.
+
+Build the media for the board, and write it to a USB drive. `dd` erases the drive that you name:
+
+```sh
+nix build .#nixosConfigurations.bc250-installer.config.system.build.image
+zstd --decompress --stdout result/*.raw.zst | sudo dd of=/dev/<usb drive> bs=4M conv=fsync status=progress
+```
+
+Start the computer from the USB drive. The media checks its copy of the release before it offers a disk, and never lists itself. Each disk shows its model, capacity and serial number.
+
+| Choice | Effect on the disk that you confirm |
+| --- | --- |
+| Install | Erases the whole disk |
+| Repair | Replaces the boot files and both system slots with the release on the media, and keeps the storage partition |
+
+Use the repair when neither system slot starts. `vm-installer` is the same media for the virtual machine host.
+
 ## Hosts
 
 | Host | Target |
 | --- | --- |
 | `vm` | QEMU virtual machine, with a simulated session |
 | `bc250` | AMD BC-250 board, without board drivers yet |
+| `vm-installer`, `bc250-installer` | USB media that installs or repairs that host |
 
-Both hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`.
+The `vm` and `bc250` hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`. The media in `nixos/installer` uses the same layout.
 
 ## Disk layout
 

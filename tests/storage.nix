@@ -1,5 +1,5 @@
 # Checks that player data survives reboots and slot changes, and that unsafe storage is refused.
-{ release, run }:
+{ release, run, ... }:
 let
   probe = ''
     private="/var/lib/alsa /var/lib/bluetooth /etc/NetworkManager/system-connections

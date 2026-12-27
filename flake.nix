@@ -25,11 +25,20 @@
         linuxPkgs.callPackage ./pkgs/vm {
           image = "${config.system.build.image}/${config.image.filePath}";
         };
+      # Bootable media that installs the release of another host.
+      installerFor =
+        host:
+        nixpkgs.lib.nixosSystem {
+          specialArgs.release = host.config;
+          modules = [ ./nixos/installer ];
+        };
     in
     {
       nixosConfigurations = {
         bc250 = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/bc250 ]; };
+        bc250-installer = installerFor self.nixosConfigurations.bc250;
         vm = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/vm ]; };
+        vm-installer = installerFor self.nixosConfigurations.vm;
       };
 
       apps.x86_64-linux.vm = {
@@ -43,10 +52,11 @@
           testLib = import ./tests/lib.nix {
             pkgs = linuxPkgs;
             host = self.nixosConfigurations.vm;
-            inherit vmRunner;
+            inherit installerFor vmRunner;
           };
         in
         {
+          installer = import ./tests/installer.nix testLib;
           slots = import ./tests/slots.nix testLib;
           storage = import ./tests/storage.nix testLib;
         };
