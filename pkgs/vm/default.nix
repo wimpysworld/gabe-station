@@ -15,7 +15,7 @@ writeShellApplication {
     zstd
   ];
   text = ''
-    # Usage: gabe-station-vm [state directory]
+    # Usage: gabe-station-vm [state directory [QEMU option]...]
     state="''${1:-.vm}"
     mkdir -p "$state"
 
@@ -39,6 +39,7 @@ writeShellApplication {
       -serial chardev:console \
       -drive if=pflash,format=raw,readonly=on,file=${OVMF.fd}/FV/OVMF_CODE.fd \
       -drive "if=pflash,format=raw,file=$state/firmware.fd" \
-      -drive "if=virtio,format=raw,file=$state/disk.raw"
+      -drive "if=virtio,format=raw,file=$state/disk.raw" \
+      "''${@:2}"
   '';
 }

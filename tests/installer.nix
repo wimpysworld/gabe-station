@@ -20,6 +20,7 @@ in
 run {
   name = "installer";
   inherit one;
+  packages = [ pkgs.python3 ];
   script = ''
     # disks <directory>: a target with other data, a small disk, and a console to leave alone.
     disks() {
@@ -97,11 +98,15 @@ run {
 
     refuses_damaged_media() {
       disks damaged
-      # Change a few bytes of the release, in the middle of its store.
-      sample="$(dd if=${one.config.system.build.storeImage} bs=24 skip=100M count=1 iflag=skip_bytes status=none | od -An -v -tx1 | tr -d '\n' | sed 's/ /\\x/g')"
-      offset="$(LC_ALL=C grep -obUaP "$sample" damaged/media.raw)"
-      offset="''${offset%%:*}"
-      printf 'damaged' | dd of=damaged/media.raw bs=1 seek="$offset" conv=notrunc status=none
+      # Change one byte of the release. Only the header of its store is unique on the media.
+      python3 - ${one.config.system.build.storeImage} damaged/media.raw <<'PYTHON'
+import mmap, sys
+header = open(sys.argv[1], "rb").read(96)
+with open(sys.argv[2], "r+b") as media, mmap.mmap(media.fileno(), 0) as data:
+    found = data.find(header)
+    assert found > 0 and data.find(header, found + 1) < 0
+    data[found + 95] ^= 1
+PYTHON
       media damaged refused "Choice:" 1 "Choice:" 2 "Choice:" 3
       [ "$(grep -c "This media is damaged" refused.log)" = 2 ] || abort refused "accepted a damaged release"
       unchanged damaged refused bystander target small
