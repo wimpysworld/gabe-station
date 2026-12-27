@@ -1,0 +1,110 @@
+# Builds test releases, and runs shell tests against their disks in QEMU.
+{
+  pkgs,
+  host,
+  vmRunner,
+}:
+{
+  # A release that runs a probe script after the session, and then powers off.
+  release =
+    version: probe:
+    host.extendModules {
+      modules = [
+        {
+          system.image.version = version;
+
+          # initrd-parse-etc can ask for the switch to the real system just after a check has
+          # failed, which cancels the emergency shell. Always ask, so that a check which does
+          # not hold is found every time.
+          boot.initrd.systemd.services.late-switch = {
+            wantedBy = [ "emergency.target" ];
+            after = [ "emergency.target" ];
+            unitConfig.DefaultDependencies = false;
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              ExecStart = "/bin/systemctl start --no-block initrd-cleanup.service";
+            };
+          };
+
+          systemd.services.probe = {
+            wantedBy = [ "multi-user.target" ];
+            after = [ "simulated-session.service" ];
+            path = [ "/run/current-system/sw" ];
+            serviceConfig.StandardOutput = "journal+console";
+            script = ''
+              fail() { echo "probe failed: $1"; }
+              ${probe}
+              echo "probe finished: $(readlink -f /run/current-system)"
+              systemctl poweroff
+            '';
+          };
+        }
+      ];
+    };
+
+  # Runs a script with release `one` in slot A and release `two` for slot B.
+  run =
+    {
+      name,
+      one,
+      two,
+      script,
+    }:
+    pkgs.runCommand "gabe-station-${name}"
+      {
+        nativeBuildInputs = [
+          (vmRunner one)
+          pkgs.e2fsprogs
+          pkgs.jq
+          pkgs.mtools
+          pkgs.util-linux
+          pkgs.zstd
+        ];
+        requiredSystemFeatures = [ "kvm" ];
+      }
+      ''
+        # Each function takes the state directory of a virtual machine first.
+        offset() { echo $(( $(sfdisk --json "$1/disk.raw" | jq ".partitiontable.partitions[$2].start") * 512 )); }
+        esp() { echo "$1/disk.raw@@$(offset "$1" 0)"; }
+        write_slot() { dd if="$3" of="$1/disk.raw" bs=1M oflag=seek_bytes seek="$(offset "$1" "$2")" conv=notrunc status=none; }
+
+        new_disk() {
+          mkdir "$1"
+          zstd --decompress --sparse --quiet ${one.config.system.build.image}/${one.config.image.filePath} -o "$1/disk.raw"
+          chmod 0644 "$1/disk.raw"
+          mmd -i "$(esp "$1")" ::/loader
+        }
+        install_two() {
+          write_slot "$1" 2 ${two.config.system.build.storeImage}
+          sfdisk --quiet --part-label "$1/disk.raw" 3 store_2
+          mcopy -i "$(esp "$1")" ${two.config.system.build.uki}/*.efi ::/EFI/Linux/
+        }
+
+        # boot <directory> <release> <log name>
+        boot() {
+          echo "default gabe-station_$2.efi" > "$1/loader.conf"
+          mcopy -o -i "$(esp "$1")" "$1/loader.conf" ::/loader/loader.conf
+          : > "$1/serial.log"
+          timeout 180 gabe-station-vm "$1" < /dev/null > /dev/null &
+          vm=$!
+          # A refused boot never powers off, so stop at the emergency shell.
+          while kill -0 "$vm" 2>/dev/null && ! grep -q "emergency mode" "$1/serial.log"; do sleep 1; done
+          # Leave time for a boot that wrongly continues to start the session.
+          sleep 10 & wait -n "$vm" $! || true
+          kill "$vm" 2>/dev/null || true
+          wait "$vm" || true
+          tr -d '\r' < "$1/serial.log" > "$3.log"
+        }
+
+        abort() { cat "$1.log"; echo "FAIL: $1 $2"; exit 1; }
+        expect() { grep -qF "$2" "$1.log" || abort "$1" "has no '$2'"; }
+        refuse() { ! grep -qF "$2" "$1.log" || abort "$1" "has '$2'"; }
+        completed() { expect "$1" "probe finished"; refuse "$1" "probe failed"; }
+
+        ${script}
+
+        mkdir $out
+        cp *.log $out/
+      '';
+}
