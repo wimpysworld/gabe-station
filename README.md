@@ -44,9 +44,25 @@ Both hosts share the settings in `nixos/modules/appliance.nix` and the disk layo
 | EFI | 1 GiB | `systemd-boot`, and one unified kernel image for each release |
 | Slot A | 12 GiB | A read-only SquashFS store, labelled `store_<version>` |
 | Slot B | 12 GiB | Empty in a new image, labelled `_empty` |
-| Storage | 512 MiB | Empty ext4 file system, not mounted yet |
+| Storage | 512 MiB, then the rest of the disk | Writable ext4 data that both slots share |
 
 Each kernel image mounts the store that has its own version label. It stops before the session starts if that store belongs to a different build.
+
+## Storage
+
+The first boot expands the storage partition to fill the disk. The console keeps only these paths, and discards every other change at power off:
+
+| Path | Stored in | Access |
+| --- | --- | --- |
+| `/home`, with games, saves, Proton prefixes and caches | `/storage/home` | Player |
+| `/etc/NetworkManager/system-connections` | `/storage/system/network` | Root only |
+| `/var/lib/alsa` | `/storage/system/sound` | Root only |
+| `/var/lib/bluetooth` | `/storage/system/bluetooth` | Root only |
+| `/etc/machine-id` | `/storage/system/machine-id` | Root writes, everyone reads |
+
+`/storage/system` also has root-only directories for hardware profiles, swap and update records. Nothing uses them yet.
+
+`/storage/system/format` records the version of this layout. A release that needs a different version stops before the session starts, and leaves the data unchanged. The boot also stops if the storage partition is missing.
 
 ## Develop
 

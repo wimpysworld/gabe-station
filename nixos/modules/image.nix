@@ -47,10 +47,14 @@ in
     options = [ "ro" ];
   };
 
+  # initrd-cleanup starts the switch to the real system, even when initrd.target failed.
+  # A unit that must be able to stop the boot is therefore a requirement of initrd-cleanup.
+  boot.initrd.systemd.services.initrd-cleanup.requires = [ "initrd-fs.target" ];
+
   boot.initrd.systemd.services.check-store-identity = {
     description = "Check that the store belongs to this kernel";
-    requiredBy = [ "initrd.target" ];
-    before = [ "initrd.target" ];
+    requiredBy = [ "initrd-cleanup.service" ];
+    before = [ "initrd-cleanup.service" ];
     unitConfig = {
       DefaultDependencies = false;
       RequiresMountsFor = "/sysroot/nix/store";
@@ -103,7 +107,7 @@ in
         Label = "_empty";
       };
       "40-storage".repartConfig = {
-        Type = "linux-generic";
+        Type = (import ./partition-types.nix).storage;
         Format = "ext4";
         Label = "storage";
         SizeMinBytes = "512M";

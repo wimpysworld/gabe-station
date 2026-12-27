@@ -38,11 +38,18 @@
         meta.description = "Boot the virtual machine host in QEMU";
       };
 
-      checks.x86_64-linux.slots = import ./tests/slots.nix {
-        pkgs = linuxPkgs;
-        host = self.nixosConfigurations.vm;
-        inherit vmRunner;
-      };
+      checks.x86_64-linux =
+        let
+          testLib = import ./tests/lib.nix {
+            pkgs = linuxPkgs;
+            host = self.nixosConfigurations.vm;
+            inherit vmRunner;
+          };
+        in
+        {
+          slots = import ./tests/slots.nix testLib;
+          storage = import ./tests/storage.nix testLib;
+        };
 
       packages = forAllSystems (
         system:

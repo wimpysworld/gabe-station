@@ -1,11 +1,14 @@
 # Settings that every Gabe Station host shares.
 {
-  imports = [ ./image.nix ];
+  imports = [
+    ./image.nix
+    ./storage.nix
+  ];
 
   # Nix builds the image. The running console has no Nix daemon or tools.
   nix.enable = false;
 
-  # The root is disposable. State that must survive a reboot gets its own mount.
+  # The root is disposable. Only the paths in storage.nix survive a reboot.
   fileSystems."/" = {
     device = "tmpfs";
     fsType = "tmpfs";
