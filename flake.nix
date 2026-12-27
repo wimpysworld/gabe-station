@@ -18,11 +18,30 @@
         "aarch64-linux"
       ];
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
+
+      linuxPkgs = import nixpkgs { system = "x86_64-linux"; };
+      vmRunner =
+        { config, ... }:
+        linuxPkgs.callPackage ./pkgs/vm {
+          image = "${config.system.build.image}/${config.image.filePath}";
+        };
     in
     {
       nixosConfigurations = {
         bc250 = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/bc250 ]; };
         vm = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/vm ]; };
+      };
+
+      apps.x86_64-linux.vm = {
+        type = "app";
+        program = nixpkgs.lib.getExe (vmRunner self.nixosConfigurations.vm);
+        meta.description = "Boot the virtual machine host in QEMU";
+      };
+
+      checks.x86_64-linux.slots = import ./tests/slots.nix {
+        pkgs = linuxPkgs;
+        host = self.nixosConfigurations.vm;
+        inherit vmRunner;
       };
 
       packages = forAllSystems (

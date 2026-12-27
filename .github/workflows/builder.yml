@@ -33,5 +33,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Evaluate every host from the committed lock
+      # Ubuntu blocks the user namespace that systemd-repart needs to build the image.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Evaluate every host and boot both system slots
         run: nix flake check --no-update-lock-file
