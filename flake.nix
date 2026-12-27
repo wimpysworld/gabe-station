@@ -20,6 +20,11 @@
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
     in
     {
+      nixosConfigurations = {
+        bc250 = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/bc250 ]; };
+        vm = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/vm ]; };
+      };
+
       packages = forAllSystems (
         system:
         let
