@@ -2,30 +2,51 @@
 
 Gabe Station is a NixOS-based immutable Steam console operating system for the AMD BC-250. NixOS builds the image, and the running console has no Nix tools.
 
-The project is in early development. The hosts evaluate and build, but there is no bootable image yet.
+The project is in early development. The image boots in a virtual machine with a simulated gaming session. It does not run Steam or support the board yet.
 
 ## Build
 
 You need [Nix](https://nixos.org/download/) with flakes enabled on `x86_64-linux`. You do not need a BC-250.
 
-Check that every host evaluates:
+Check that every host evaluates, and boot both system slots in QEMU. This needs KVM:
 
 ```sh
 nix flake check
 ```
 
-Build the system for one host:
+Build the compressed disk image for one host:
 
 ```sh
-nix build .#nixosConfigurations.vm.config.system.build.toplevel
+nix build .#nixosConfigurations.vm.config.system.build.image
 ```
+
+## Run the virtual machine
+
+```sh
+nix run .#vm
+```
+
+Press `Ctrl-A`, then `X` to stop it. The `.vm` directory keeps the disk, the firmware state and the serial log of the last boot. Delete it to start again from a new image.
+
+## Hosts
 
 | Host | Target |
 | --- | --- |
-| `vm` | QEMU virtual machine |
+| `vm` | QEMU virtual machine, with a simulated session |
 | `bc250` | AMD BC-250 board, without board drivers yet |
 
-Both hosts share the settings in `nixos/modules/appliance.nix`.
+Both hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`.
+
+## Disk layout
+
+| Partition | Size | Content |
+| --- | --- | --- |
+| EFI | 1 GiB | `systemd-boot`, and one unified kernel image for each release |
+| Slot A | 12 GiB | A read-only SquashFS store, labelled `store_<version>` |
+| Slot B | 12 GiB | Empty in a new image, labelled `_empty` |
+| Storage | 512 MiB | Empty ext4 file system, not mounted yet |
+
+Each kernel image mounts the store that has its own version label. It stops before the session starts if that store belongs to a different build.
 
 ## Develop
 

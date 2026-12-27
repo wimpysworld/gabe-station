@@ -1,5 +1,7 @@
 # Settings that every Gabe Station host shares.
 {
+  imports = [ ./image.nix ];
+
   # Nix builds the image. The running console has no Nix daemon or tools.
   nix.enable = false;
 
@@ -9,9 +11,6 @@
     fsType = "tmpfs";
     options = [ "mode=0755" ];
   };
-
-  # The disk image owns the boot files, so NixOS installs no boot loader.
-  boot.loader.grub.enable = false;
 
   system.stateVersion = "26.11";
 }
