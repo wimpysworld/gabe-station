@@ -2,7 +2,7 @@
 
 **Decision:** `systemd-sysupdate` writes releases. It can pair each kernel image with its store in both directions, if Gabe Station runs it in the sequence below. There is no second deployment engine.
 
-`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. `tests/update.nix` covers the signatures and the feeds, and `tests/health.nix` covers the trial.
+`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. `tests/update.nix` covers the signatures and the feeds, `tests/health.nix` covers the trial, and `tests/recovery.nix` cuts the power during a real update.
 
 ## Trust
 
@@ -55,6 +55,29 @@ While the boot loader counts, `gabe-station-health.service` runs every script in
 
 - **It frees the store before the kernel image.** A power cut between the two leaves a boot entry without a store. After a rollback, that entry is also the newest one, so it is the default and the console stops in emergency mode. Step 1 is a separate command that runs first and prevents this.
 - **It does not finish every interrupted update in one run.** If only the store was staged, the next run publishes the store and then fails. If a write was partial, the next run refuses to start. After a failure, run `vacuum` and then the update once more. This keeps a store that is already complete.
+
+## Failure matrix
+
+Every row runs in QEMU for each pull request. In every row, a complete release starts afterwards, and the checksums of a set of saves on the storage partition stay the same.
+
+| Failure | What starts next | Test |
+| --- | --- | --- |
+| Power cut halfway through the store | The old release | `recovery` |
+| Power cut after the store, before the kernel image | The old release | `recovery` |
+| Power cut halfway through the kernel image | The old release | `recovery` |
+| Power cut after the store is published, before the boot entry | The old release | `pairing` |
+| Power cut directly after the update | The new release | `recovery` |
+| Power cut during the first start of the new release | The new release, one attempt less | `recovery` |
+| Power cut directly after the confirmation | The new release | `recovery` |
+| Full boot partition | The old release | `recovery` |
+| Full storage partition | The new release, which can still be confirmed | `recovery` |
+| Store larger than the slot | The old release | `update` |
+| Unsigned, wrongly signed, old, damaged or missing feed | The old release | `update` |
+| Three failed confirmations, or three resets during a hang | The old release | `health` |
+
+- After each interrupted update, the same request runs again and continues. `recovery` does this from slot A to B and from B to A, and `pairing` does A to B to A with one disk.
+- A failed check prints the console log of every start, the partition labels and types, and the boot entries. GitHub keeps them in the log of the `Check Flake` job.
+- A cut stops the virtual machine, so everything that the guest had not written is lost. The disk of the host keeps running. This does not show how a real drive behaves when it loses power.
 
 ## Space
 

@@ -20,7 +20,7 @@ let
       sysupdate --definitions=/etc/gabe-station/update/kernel --instances-max=1 vacuum
       sysupdate update "$1" || { sysupdate vacuum; sysupdate update "$1"; }
     }
-    cut() { sync; echo "cut the power"; sleep infinity; }
+    cut() { echo "cut the power"; sleep infinity; }
   '';
   releases = map (version: release version probe) [
     "1"
@@ -45,13 +45,6 @@ run {
     (cd feed && sha256sum * > SHA256SUMS)
     python3 -m http.server --directory feed 8000 > /dev/null 2>&1 &
 
-    # trace <directory> <log name>: adds the slots and boot entries after a boot to its log.
-    trace() {
-      {
-        sfdisk --json "$1/disk.raw" | jq -r '.partitiontable.partitions[1,2] | "slot: \(.name) \(.type)"'
-        mdir -b -a -i "$(esp "$1")" ::/EFI/Linux | sed 's|.*/|entry: |' | sort
-      } | tee -a "$2.log"
-    }
     # step <directory> <release that must start> <log name> <script>
     step() {
       start "$1" "$3" "$4"

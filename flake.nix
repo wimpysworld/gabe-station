@@ -59,6 +59,7 @@
           health = import ./tests/health.nix testLib;
           installer = import ./tests/installer.nix testLib;
           pairing = import ./tests/pairing.nix testLib;
+          recovery = import ./tests/recovery.nix testLib;
           slots = import ./tests/slots.nix testLib;
           storage = import ./tests/storage.nix testLib;
           update = import ./tests/update.nix testLib;

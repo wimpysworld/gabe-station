@@ -36,5 +36,6 @@ jobs:
       # Ubuntu blocks the user namespace that systemd-repart needs to build the image.
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Evaluate every host and boot both system slots
-        run: nix flake check --no-update-lock-file
+      # The log of a failed check holds the console logs and the slots of its virtual machines.
+      - name: Evaluate every host and test the updates and the recovery
+        run: nix flake check --no-update-lock-file --print-build-logs
