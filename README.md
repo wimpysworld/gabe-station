@@ -8,7 +8,7 @@ The project is in early development. The image boots in a virtual machine with a
 
 You need [Nix](https://nixos.org/download/) with flakes enabled on `x86_64-linux`. You do not need a BC-250.
 
-Check that every host evaluates, and test the system slots, the storage and the installer in QEMU. This needs KVM:
+Check that every host evaluates, and test the system slots, the storage, the updates and the installer in QEMU. This needs KVM:
 
 ```sh
 nix flake check
@@ -105,7 +105,17 @@ The last result is in `/run/gabe-station/state`:
 | `available <version>` | A newer release exists |
 | `downloading <version>` | The release is on its way to the free slot |
 | `staged <version>` | The release starts at the next restart |
+| `rejected <version>` | The newest release failed three starts, so the previous one runs. Only a newer release replaces it |
+| `unconfirmed <version>` | The running release is still on trial, so nothing was installed. Another request tries again |
 | `failed <version>` | The release was not installed. Another request tries again |
+
+### Trials and recovery
+
+A new release has three attempts to start. The console confirms it when the session has been ready for 30 seconds. When a check fails, the console restarts by itself. After the third failure, it starts the previous release.
+
+If the screen stays black or frozen for five minutes, the console cannot restart by itself. Hold the power button until the console turns off, then turn it on again. Each such start uses one attempt, so the fourth start is the previous release.
+
+To choose a release yourself, connect a keyboard and hold the space bar while the console starts. The menu lists the current and the previous release. Each has a second entry with `(Safe)` in its name, which starts without any experimental hardware settings.
 
 A feed is one directory with the files from `config.system.build.release`, their `SHA256SUMS`, and its signature `SHA256SUMS.gpg`.
 

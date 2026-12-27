@@ -2,7 +2,7 @@
 
 **Decision:** `systemd-sysupdate` writes releases. It can pair each kernel image with its store in both directions, if Gabe Station runs it in the sequence below. There is no second deployment engine.
 
-`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. `tests/update.nix` covers the signatures and the feeds.
+`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. `tests/update.nix` covers the signatures and the feeds, and `tests/health.nix` covers the trial.
 
 ## Trust
 
@@ -28,6 +28,28 @@
 6. Rename the kernel image. Only now can `systemd-boot` select the release.
 
 `systemd-sysupdate` does steps 2 to 6 in the order of its transfer file names, so the store transfer comes before the kernel transfer.
+
+## Trial of a new release
+
+The updater installs a kernel image as `gabe-station_<version>+3-0.efi`: three attempts left, none done. `systemd-boot` lowers the count before each start. It stops choosing the release by itself when no attempts are left.
+
+While the boot loader counts, `gabe-station-health.service` runs every script in `gabeStation.health.probes`. All of them must pass, and keep passing for 30 seconds, within 3 minutes. The service then lets `systemd-bless-boot` remove the count. If a probe fails during the 30 seconds, or never passes, the console restarts.
+
+| Probe | Default |
+| --- | --- |
+| `store` | The running store belongs to this kernel image |
+| `storage` | The home directory is mounted and the storage partition accepts a write |
+| `profile` | No service in `gabeStation.experiments` runs |
+| `graphics` | A graphics processor has a driver |
+| `session` | Fails. Each host must define what a ready session is |
+
+- No probe can need the network. A recovery screen must not make the `session` probe pass.
+- The `bc250` host has no Gaming Mode yet, so it keeps the default `session` probe and cannot confirm a release.
+- List each service that changes hardware settings in `gabeStation.experiments`. Such a service does not start while the boot loader counts, so its first chance is the start after the confirmation. It also never starts from the safe entry.
+- The updater refuses to stage a release while the running one is on trial, because the other slot then holds the only release that is known to work.
+- `systemd-boot` does not count a read-only file, so the kernel image must stay writable.
+- A hang needs a reset from the player. No hardware watchdog is set up, because none has been tested on a BC-250.
+- The installer writes a release without a count, because the disk then holds no other release.
 
 ## Two constraints of `systemd-sysupdate` 262
 
