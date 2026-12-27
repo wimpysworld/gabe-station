@@ -34,6 +34,13 @@ run {
   script = ''
     same() { [ "$(grep -o "$3: .*" "$1.log")" = "$(grep -o "$3: .*" "$2.log")" ] || abort "$2" "changed the $3 line of $1"; }
 
+    storage_file() { debugfs -w -R "$1" "large/disk.raw?offset=$(offset large 3)" 2>/dev/null; }
+    set_format() {
+      echo "$1" > format
+      storage_file "rm system/format"
+      storage_file "write format system/format"
+    }
+
     persists() {
       new_disk large
       install_two large
@@ -58,11 +65,19 @@ run {
       done
 
       # A later release has migrated the data to a layout that release 1 does not know.
-      echo 2 > format
-      debugfs -w -f - "large/disk.raw?offset=$(offset large 3)" <<< $'rm system/format\nwrite format system/format'
+      set_format 2
       boot large 1 newer-format
       expect newer-format "storage refused"
       refuse newer-format "simulated session started"
+      [ "$(storage_file "cat system/format")" = 2 ] || abort newer-format "changed the layout version"
+
+      # The refusal must leave the data as it was.
+      set_format 1
+      boot large 1 after-refusal
+      completed after-refusal
+      refuse after-refusal "fixtures written"
+      same first after-refusal state
+      same first after-refusal machine
     }
 
     keeps_small_disk() {

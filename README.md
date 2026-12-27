@@ -54,7 +54,7 @@ The first boot expands the storage partition to fill the disk. The console keeps
 
 | Path | Stored in | Access |
 | --- | --- | --- |
-| `/home`, with games, saves, Proton prefixes and caches | `/storage/home` | Player |
+| `/home`, with games, saves, Proton prefixes, caches and session settings | `/storage/home` | Player |
 | `/etc/NetworkManager/system-connections` | `/storage/system/network` | Root only |
 | `/var/lib/alsa` | `/storage/system/sound` | Root only |
 | `/var/lib/bluetooth` | `/storage/system/bluetooth` | Root only |
