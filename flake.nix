@@ -60,6 +60,7 @@
           pairing = import ./tests/pairing.nix testLib;
           slots = import ./tests/slots.nix testLib;
           storage = import ./tests/storage.nix testLib;
+          update = import ./tests/update.nix testLib;
         };
 
       packages = forAllSystems (

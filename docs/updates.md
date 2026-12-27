@@ -2,7 +2,14 @@
 
 **Decision:** `systemd-sysupdate` writes releases. It can pair each kernel image with its store in both directions, if Gabe Station runs it in the sequence below. There is no second deployment engine.
 
-`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. It uses no signatures yet.
+`tests/pairing.nix` is the evidence. It installs releases from a local HTTP feed in QEMU, and stops the updater between its writes. `tests/update.nix` covers the signatures and the feeds.
+
+## Trust
+
+- Only the keys in `gabeStation.update.keyring` can sign a release. The updater would otherwise also trust the keys of other distributions that `systemd` ships.
+- The signature covers `SHA256SUMS`, which holds the name and the hash of each file. The names contain the board and the channel, so a genuine release for another board or channel never matches.
+- The updater installs only a release that is newer than every complete release on the disk. An old signed list therefore cannot downgrade the console. To go back, start the previous release from the disk. That needs no network.
+- The updater writes no more than the size of the free slot. It publishes nothing if a file does not fit or its hash is wrong.
 
 ## Slot identity
 

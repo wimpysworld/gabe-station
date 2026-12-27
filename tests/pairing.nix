@@ -1,4 +1,4 @@
-# Prototype for docs/updates.md: an interrupted update must never leave a boot entry that cannot
+# Evidence for docs/updates.md: an interrupted update must never leave a boot entry that cannot
 # find its own store.
 {
   pkgs,
@@ -7,69 +7,20 @@
   ...
 }:
 let
-  # The number in each name gives the order in which sysupdate writes and publishes.
-  store = pkgs.writeTextDir "10-store.transfer" ''
-    [Transfer]
-    ProtectVersion=%A
-    Verify=no
-
-    [Source]
-    Type=url-file
-    Path=http://10.0.2.2:8000/
-    MatchPattern=gabe-station_@v.store
-
-    [Target]
-    Type=partition
-    Path=/run/disk
-    MatchPattern=store_@v
-    MatchPartitionType=linux-generic
-    InstancesMax=2
-  '';
-  kernel = pkgs.writeTextDir "20-kernel.transfer" ''
-    [Transfer]
-    ProtectVersion=%A
-    Verify=no
-
-    [Source]
-    Type=url-file
-    Path=http://10.0.2.2:8000/
-    MatchPattern=gabe-station_@v.efi
-
-    [Target]
-    Type=regular-file
-    Path=/run/esp/EFI/Linux
-    MatchPattern=gabe-station_@v.efi
-    Mode=0444
-    InstancesMax=2
-  '';
-  both = pkgs.symlinkJoin {
-    name = "transfers";
-    paths = [
-      store
-      kernel
-    ];
-  };
-
   probe = ''
-    ln -s "/dev/$(lsblk --noheadings --output PKNAME "$(findmnt --noheadings --output SOURCE /storage)")" /run/disk
-    mkdir /run/esp
-    mount /dev/disk/by-partlabel/esp /run/esp
+    mkdir -p /run/gabe-station/esp
+    ln -s "/dev/$(lsblk --noheadings --output PKNAME "$(findmnt --noheadings --output SOURCE /storage)")" /run/gabe-station/disk
+    mount /dev/disk/by-partlabel/esp /run/gabe-station/esp
     systemctl start network-online.target
 
-    sysupdate() { SYSTEMD_LOG_TARGET=console /run/current-system/systemd/lib/systemd/systemd-sysupdate --definitions=${both} "$@" 2>&1; }
+    sysupdate() { SYSTEMD_LOG_TARGET=console /run/current-system/systemd/lib/systemd/systemd-sysupdate --verify=no --definitions=/etc/gabe-station/update/all "$@" 2>&1; }
     # Removes the kernel of every other release first, so that no boot entry outlives its store.
     # A failed update can leave partial data that only a vacuum clears.
     update() {
-      sysupdate --definitions=${kernel} --instances-max=1 vacuum
+      sysupdate --definitions=/etc/gabe-station/update/kernel --instances-max=1 vacuum
       sysupdate update "$1" || { sysupdate vacuum; sysupdate update "$1"; }
     }
     cut() { sync; echo "cut the power"; sleep infinity; }
-
-    modprobe qemu_fw_cfg
-    step="$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
-    echo "step: $step"
-    eval "$step"
-    umount /run/esp
   '';
   releases = map (version: release version probe) [
     "1"
@@ -87,12 +38,8 @@ run {
     mkdir feed
     ${pkgs.lib.concatMapStrings (
       { config, ... }:
-      let
-        file = "feed/gabe-station_${config.system.image.version}";
-      in
       ''
-        ln -s ${config.system.build.storeImage} ${file}.store
-        ln -s ${config.system.build.uki}/*.efi ${file}.efi
+        ln -s ${config.system.build.release}/* feed/
       ''
     ) (pkgs.lib.tail releases)}
     (cd feed && sha256sum * > SHA256SUMS)
@@ -122,9 +69,9 @@ run {
     # A read-only boot partition stops sysupdate where a power cut could.
     interrupted() {
       new_disk cut
-      step cut 1 store-staged "mount -o remount,ro /run/esp; sysupdate acquire 2 || cut"
+      step cut 1 store-staged "mount -o remount,ro /run/gabe-station/esp; sysupdate acquire 2 || cut"
       step cut 1 both-staged "sysupdate vacuum; sysupdate acquire 2; cut"
-      step cut 1 store-published "mount -o remount,ro /run/esp; sysupdate update 2 || cut"
+      step cut 1 store-published "mount -o remount,ro /run/gabe-station/esp; sysupdate update 2 || cut"
       step cut 1 resumed "update 2"
       step cut 2 finished true
     }
@@ -133,7 +80,7 @@ run {
     after_rollback() {
       new_disk back
       install_two back
-      boot back 1 retired "sysupdate --definitions=${kernel} --instances-max=1 vacuum; mount -o remount,ro /run/esp; sysupdate update 3 || cut"
+      boot back 1 retired "sysupdate --definitions=/etc/gabe-station/update/kernel --instances-max=1 vacuum; mount -o remount,ro /run/gabe-station/esp; sysupdate update 3 || cut"
       trace back retired
       mdel -i "$(esp back)" ::/loader/loader.conf
       step back 1 retried "update 3"
