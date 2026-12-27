@@ -40,8 +40,7 @@ let
 
       request check good "available 2"
       systemctl start --no-block gabe-station-update@stage
-      sleep 1
-      while [ "$(systemctl is-active gabe-station-update@stage)" = activating ]; do
+      until [ "$(cat /run/gabe-station/state)" = "staged 2" ]; do
         systemctl show --property StatusText gabe-station-update@stage
         sleep 0.2
       done > /run/progress

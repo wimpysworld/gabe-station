@@ -35,7 +35,7 @@ candidate="$(jq --raw-output '.available // empty' <<< "$answer")"
 
 if [ -z "$candidate" ]; then
   # The kernel is published last, so each kernel here belongs to a complete release.
-  newest="$(printf '%s\n' "$runtime"/esp/EFI/Linux/gabe-station_*.efi | sort --version-sort | tail --lines 1)"
+  newest="$(printf '%s\n' "$runtime"/esp/EFI/Linux/"$IMAGE"_*.efi | sort --version-sort | tail --lines 1)"
   newest="${newest##*_}"
   newest="${newest%.efi}"
   if [ "$newest" = "$RUNNING" ]; then
@@ -53,9 +53,9 @@ fi
 
 report downloading "$candidate"
 # Remove the other kernel first, so that no boot entry outlives its store.
-"$SYSUPDATE" --definitions=/etc/gabe-station/update/kernel --instances-max=1 vacuum
 # A failed update can leave partial data that only a vacuum clears.
-if sysupdate update "$candidate" || { sysupdate vacuum && sysupdate update "$candidate"; }; then
+if "$SYSUPDATE" --definitions=/etc/gabe-station/update/kernel --instances-max=1 vacuum &&
+  { sysupdate update "$candidate" || { sysupdate vacuum && sysupdate update "$candidate"; }; }; then
   report staged "$candidate"
 else
   report failed "$candidate"

@@ -59,6 +59,7 @@ let
     ];
     runtimeEnv = {
       FEED = cfg.url;
+      IMAGE = id;
       RUNNING = version;
       SYSUPDATE = "${config.systemd.package}/lib/systemd/systemd-sysupdate";
       # Without this setting, the updater also trusts the keys of other distributions.
