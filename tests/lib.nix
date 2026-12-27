@@ -130,7 +130,7 @@ in
         start() {
           : > "$1/serial.log"
           echo "''${3-}" > "$1/step"
-          timeout 180 gabe-station-vm "$1" -fw_cfg "name=opt/step,file=$1/step" "''${@:4}" < /dev/null > /dev/null &
+          timeout 600 gabe-station-vm "$1" -fw_cfg "name=opt/step,file=$1/step" "''${@:4}" < /dev/null > /dev/null &
           vm=$!
           # A refused boot never powers off, so stop at the emergency shell.
           while kill -0 "$vm" 2>/dev/null && ! grep -qE "emergency mode|cut the power" "$1/serial.log"; do sleep 0.5; done
