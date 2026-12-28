@@ -36,8 +36,11 @@ let
     "20-kernel" = transfer "${feedName}_@v.efi" {
       Type = "regular-file";
       Path = "/run/gabe-station/esp/EFI/Linux";
-      MatchPattern = "${id}_@v.efi";
-      Mode = "0444";
+      # A new release gets three attempts. `systemd-boot` does not count a read-only file.
+      MatchPattern = "${id}_@v+@l-@d.efi ${id}_@v+@l.efi ${id}_@v.efi";
+      Mode = "0644";
+      TriesLeft = 3;
+      TriesDone = 0;
     };
   };
 
@@ -54,6 +57,7 @@ let
       pkgs.coreutils
       pkgs.curl
       pkgs.gnupgMinimal
+      pkgs.gnused
       pkgs.jq
       pkgs.util-linux
     ];
@@ -65,7 +69,7 @@ let
       # Without this setting, the updater also trusts the keys of other distributions.
       SYSTEMD_OPENPGP_KEYRING = cfg.keyring;
     };
-    text = lib.readFile ./update.sh;
+    text = lib.readFile ./boot-partition.sh + lib.readFile ./update.sh;
   };
 in
 {

@@ -56,6 +56,7 @@
           };
         in
         {
+          health = import ./tests/health.nix testLib;
           installer = import ./tests/installer.nix testLib;
           pairing = import ./tests/pairing.nix testLib;
           slots = import ./tests/slots.nix testLib;

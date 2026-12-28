@@ -7,7 +7,14 @@
   ];
 
   boot.kernelParams = [ "console=ttyS0" ];
-  gabeStation.update.board = "vm";
+  gabeStation = {
+    # QEMU has a display, but no graphics processor.
+    health.probes = {
+      graphics = "[ -e /dev/dri/card0 ]";
+      session = "systemctl is-active --quiet simulated-session.service";
+    };
+    update.board = "vm";
+  };
   networking.hostName = "gabe-station-vm";
   nixpkgs.hostPlatform = "x86_64-linux";
 

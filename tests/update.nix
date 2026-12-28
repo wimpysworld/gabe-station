@@ -67,7 +67,7 @@ run {
     sign() { GNUPGHOME=$PWD/keys/$2 gpg --batch --detach-sign --output "feeds/$1/SHA256SUMS.gpg" "feeds/$1/SHA256SUMS"; }
     sums() { (cd "feeds/$1" && sha256sum ${name}* > SHA256SUMS); }
 
-    mkdir -p feeds/{good,unsigned,wrong-key,other-board,older,damaged}
+    mkdir -p feeds/{good,unsigned,wrong-key,other-board,older,newer,damaged}
     ln -s ${two.config.system.build.release}/* feeds/good/
     sums good
     cp -P feeds/good/* feeds/unsigned/
@@ -82,9 +82,14 @@ run {
     (cd feeds/other-board && sha256sum *.* > SHA256SUMS)
     sign other-board good
 
-    for part in store efi; do echo old > feeds/older/${name}_0.9.$part; done
+    for part in store efi; do
+      echo old > feeds/older/${name}_0.9.$part
+      echo new > feeds/newer/${name}_3.$part
+    done
     sums older
+    sums newer
     sign older good
+    sign newer good
 
     # The list is genuine, but one byte of the store changed on the way.
     cp -P feeds/good/* feeds/damaged/
@@ -118,9 +123,16 @@ run {
     cmp --bytes "$(stat --format %s ${one.config.system.build.storeImage})" --ignore-initial "$(offset vm 1):0" \
       vm/disk.raw ${one.config.system.build.storeImage} || abort staged "changed the running slot"
 
-    start vm updated 'request stage older "current 2"'
+    # Release 2 is on trial, so it must not replace release 1.
+    start vm updated 'request stage older "current 2"; request stage newer "unconfirmed 2"'
     completed updated
     expect updated "simulated session started: release 2"
+
+    # Release 2 has no attempts left. The console must not download it again.
+    mren -i "$(esp vm)" "::/EFI/Linux/gabe-station_2+2-1.efi" "gabe-station_2+0-3.efi"
+    start vm rejected 'request stage good "rejected 2"'
+    completed rejected
+    expect rejected "simulated session started: release 1"
 
     # The free slot is smaller than the store.
     new_disk small

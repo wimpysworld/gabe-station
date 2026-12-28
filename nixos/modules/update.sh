@@ -1,25 +1,18 @@
 # Checks for a signed release, or stages it in the inactive slot.
 # The result is one line in /run/gabe-station/state: a word, and a version where one applies.
 
-runtime=/run/gabe-station
-
 report() {
   echo "$*"
   echo "$*" > "$runtime/state.tmp"
   mv "$runtime/state.tmp" "$runtime/state"
 }
 
+kernel="$runtime/esp/EFI/Linux/$IMAGE"
 sysupdate() { "$SYSUPDATE" --definitions=/etc/gabe-station/update/all "$@"; }
 
 # Only one request can run at a time.
 exec {lock}> "$runtime/lock"
 flock "$lock"
-
-disk="/dev/$(lsblk --noheadings --output PKNAME "$(findmnt --first-only --noheadings --output SOURCE /storage)")"
-boot="$(lsblk --json --output PATH,PARTTYPENAME "$disk" | jq --raw-output '.blockdevices[] | select(.parttypename == "EFI System") | .path')"
-ln --symbolic --force --no-dereference "$disk" "$runtime/disk"
-mkdir --parents "$runtime/esp"
-mount "$boot" "$runtime/esp"
 
 if ! curl --silent --fail --max-time 30 --output /dev/null "$FEED/SHA256SUMS"; then
   report offline
@@ -35,11 +28,12 @@ candidate="$(jq --raw-output '.available // empty' <<< "$answer")"
 
 if [ -z "$candidate" ]; then
   # The kernel is published last, so each kernel here belongs to a complete release.
-  newest="$(printf '%s\n' "$runtime"/esp/EFI/Linux/"$IMAGE"_*.efi | sort --version-sort | tail --lines 1)"
-  newest="${newest##*_}"
-  newest="${newest%.efi}"
+  # Its name can end with the attempts that are left, such as `+0-3`.
+  newest="$(printf '%s\n' "$kernel"_*.efi | sed 's/.*_//; s/\.efi$//; s/+.*//' | sort --version-sort | tail --lines 1)"
   if [ "$newest" = "$RUNNING" ]; then
     report current "$RUNNING"
+  elif ls "${kernel}_$newest+0-"* > /dev/null 2>&1; then
+    report rejected "$newest"
   else
     report staged "$newest"
   fi
@@ -49,6 +43,12 @@ fi
 if [ "$1" != stage ]; then
   report available "$candidate"
   exit
+fi
+
+# Until this release is confirmed, the other slot holds the only release that is known to work.
+if ls "${kernel}_$RUNNING+"* > /dev/null 2>&1; then
+  report unconfirmed "$RUNNING"
+  exit 1
 fi
 
 report downloading "$candidate"
