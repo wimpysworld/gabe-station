@@ -64,9 +64,22 @@ in
             path = [ "/run/current-system/sw" ];
             serviceConfig.StandardOutput = "journal+console";
             script = ''
+              set -E
               fail() { echo "probe failed: $1"; }
               trap 'fail "it stopped in: $BASH_COMMAND"; systemctl poweroff' ERR
               ${probe}
+
+              # Every start checks the saves that the first start of the disk wrote. A console that
+              # restarts by itself runs the same step again.
+              saves() {
+                if [ "$1" = new ] && [ ! -e /home/player/saves.sums ]; then
+                  runuser -u player -- sh -c 'mkdir ~/saves && cd ~/saves && head -c 8M /dev/urandom | split -b 1M && sha256sum * > ../saves.sums'
+                  sync
+                  echo "saves written"
+                else
+                  (cd /home/player/saves && sha256sum --quiet --check ../saves.sums) || fail "the saves changed"
+                fi
+              }
               modprobe qemu_fw_cfg
               eval "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
               echo "probe finished: $(readlink -f /run/current-system)"
@@ -129,7 +142,7 @@ in
         # start <directory> <log name> [<script to run after the probe> [<QEMU option>...]]
         start() {
           : > "$1/serial.log"
-          echo "''${3-}" > "$1/step"
+          { [ -e "$1/saves" ] && echo "saves old" || echo "saves new"; echo "''${3-}"; } > "$1/step"
           timeout 600 gabe-station-vm "$1" -fw_cfg "name=opt/step,file=$1/step" "''${@:4}" < /dev/null > /dev/null &
           vm=$!
           # A refused boot never powers off, so stop at the emergency shell.
@@ -139,9 +152,32 @@ in
           kill "$vm" 2>/dev/null || true
           wait "$vm" || true
           tr -d '\r' < "$1/serial.log" > "$2.log"
+          ! grep -q "saves written" "$2.log" || touch "$1/saves"
+          refuse "$2" "the saves changed"
         }
 
-        abort() { cat "$1.log"; echo "FAIL: $1 $2"; exit 1; }
+        # trace <directory> <log name>: adds the slots and boot entries after a boot to its log.
+        trace() {
+          {
+            sfdisk --json "$1/disk.raw" | jq -r '.partitiontable.partitions[1,2] | "slot: \(.name) \(.type)"'
+            mdir -b -a -i "$(esp "$1")" ::/EFI/Linux | sed 's|.*/|entry: |' | sort
+          } | tee -a "$2.log"
+        }
+
+        # A failed check keeps nothing but its build log, so that log holds the evidence.
+        failureHook() {
+          for disk in */disk.raw; do
+            echo "== $disk"
+            trace "''${disk%/*}" slots
+          done
+          for log in *.log; do
+            echo "== $log"
+            cat "$log"
+          done
+          cat failures
+        }
+
+        abort() { echo "FAIL: $1 $2" | tee -a failures; exit 1; }
         expect() { grep -qF "$2" "$1.log" || abort "$1" "has no '$2'"; }
         refuse() { ! grep -qF "$2" "$1.log" || abort "$1" "has '$2'"; }
         completed() { expect "$1" "probe finished"; refuse "$1" "probe failed"; }

@@ -97,24 +97,7 @@ run {
     cp --no-preserve=mode ${two.config.system.build.storeImage} feeds/damaged/${name}_2.store
     printf 'X' | dd of=feeds/damaged/${name}_2.store bs=1 seek=1M conv=notrunc status=none
 
-    # A request for /use/<name> selects the feed that every later request reads.
-    cat > server.py <<'PYTHON'
-    import http.server, os, sys
-    class Handler(http.server.SimpleHTTPRequestHandler):
-        feed = "missing"
-        def do_GET(self):
-            if self.path.startswith("/use/"):
-                Handler.feed = os.path.basename(self.path)
-                self.send_response(204)
-                self.end_headers()
-            else:
-                self.path = f"/{Handler.feed}{self.path}"
-                print("sent", self.path, file=sys.stderr, flush=True)
-                super().do_GET()
-    os.chdir("feeds")
-    http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
-    PYTHON
-    python3 server.py 2> server.log &
+    python3 ${./feed.py} 8000 2> server.log &
 
     new_disk vm
     start vm staged rejects_then_stages
