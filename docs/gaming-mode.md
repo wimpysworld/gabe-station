@@ -1,8 +1,33 @@
 # Gaming Mode session
 
-**Decision:** Gabe Station uses the session of [Jovian](https://github.com/Jovian-Experiments/Jovian-NixOS), started by `greetd` instead of Jovian's own start-up. The fallback is [Steamix](https://github.com/arunoruto/steamix) with `greetd`. No host uses either yet.
+**Decision:** Gabe Station uses the session of [Jovian](https://github.com/Jovian-Experiments/Jovian-NixOS), started by `greetd` instead of Jovian's own start-up. The fallback is [Steamix](https://github.com/arunoruto/steamix) with `greetd`. `nixos/modules/session.nix` holds the session.
 
 Jovian packages the session scripts, the Gamescope and the `steamos-manager` that Valve ships, so the Steam client finds what it expects. Steamix writes its own version of that session, and began in August 2026. Both work without a desktop, but Jovian's own start-up does not.
+
+## From power on to Steam
+
+1. `greetd` runs `nixos/modules/session.sh` as `player`, without a password.
+2. The script starts Gamescope and then the Steam client. The console has no desktop.
+3. On the first start, the client unpacks itself from the copy in the release, and asks for the language, the network and the account. Steam keeps this in `/home`, so later starts skip it.
+
+A client that stops, for example when the player signs out, starts again by itself. The session script counts the starts. Five starts of the client or of the compositor in 15 minutes are the limit, and the maintenance screen then opens.
+
+| Maintenance control | Effect |
+| --- | --- |
+| Power button | Turns the console off. The next start tries Steam again |
+| Enter, on a keyboard | Tries Steam again |
+| N, on a keyboard | Opens the network settings |
+
+After the third short run, Valve's own script unpacks the client again and keeps the old `~/.steam` as `~/dot-steam.bak.<time>`. Games and saves stay in place.
+
+The `session` probe passes when the interface of Steam (`steamwebhelper`) has run for 10 seconds, and the health checks need it to stay for 30 more. The maintenance screen has no such process, so a release that cannot start Steam is never confirmed. A client that downloads its own update for longer than three minutes during a trial also fails the attempt.
+
+`tests/session.nix` breaks each part in QEMU, with a substitute client and compositor in place of the real ones.
+
+The `bc250` system also ran once by hand in QEMU, with the real Steam client and Gamescope (`--backend headless`), on a new disk and without an account:
+
+- With a network, the client updated itself and showed its sign-in screen. Its interface ran after about 80 seconds.
+- Without a network, its interface ran after about 20 seconds, from the client in the release. Only black pictures were recorded, so what the player sees offline is not known.
 
 ## Comparison
 
@@ -35,12 +60,14 @@ Jovian supports only `nixos-unstable`, and its module stops the evaluation on 26
 | Set the session type to `wayland` and its class to `user` for `greetd` | `greetd` marks its session as a login screen on a `tty`. SDDM marks it as a Wayland session of the user, which Valve's software expects |
 | Remove `PATH` from the `gamescope-session` user service | NixOS sets a short `PATH` that hides the programs of the system |
 | Turn off `services.orca` and `services.speechd` | Voices for the desktop screen reader take 645 MiB |
+| Remove the swap limits of `earlyoom` | It stops at every start when the console has no swap |
 | Turn off `enableAutoMountUdevRules`, `enableZram` and `enableDefaultCmdlineConfig` in `jovian.steamos` | They bring Steam Deck firmware tools, compressed swap that crashes some BC-250 boards, and kernel settings for Valve's hardware |
 | Turn off the `galileo-mura-extractor` wrapper | It runs as root, and only the screen of the Steam Deck OLED needs it |
-| Limit how often the client restarts, then open the maintenance screen | No candidate leaves a repeated failure |
+| Limit how often the client and the compositor start, then open the maintenance screen | No candidate leaves a repeated failure |
+| Let `logind` handle the power button, except while Gaming Mode runs | Jovian leaves the button to Steam, so it would do nothing on the maintenance screen |
 | Remove the clean-up in `gamescope-session` | It deletes installed games without a question when less than 500 MB is free |
 | Remove `-w 1280 -h 800` from the Gamescope command | It is the size of the Steam Deck screen |
-| Replace `holo-update` in `jovian-stubs` | The console has no Nix profile. Gabe Station has its own updates |
+| Replace `holo-update` in `jovian-stubs` | The console has no Nix profile, so it always asks for a restart. The replacement reports that there is no update |
 
 ## Use the fallback
 
@@ -53,5 +80,5 @@ A substitute client cannot answer these questions. They need a BC-250 or another
 - Does Gamescope start on the board without `--backend headless`, and do games use its Vulkan layer in 32-bit and 64-bit form?
 - Does the power menu still show "Switch to Desktop", and does it have no effect?
 - Which update command does the client start, and does Steam Settings show the result?
-- Does the first start finish without a network, from the client that Jovian includes?
-- Do Wi-Fi setup, controller pairing, sound over HDMI, variable refresh rate and HDR work?
+- Can the player set up Wi-Fi in the first start, when there is no network?
+- Do controller pairing, sound over HDMI, variable refresh rate and HDR work?

@@ -81,8 +81,6 @@ in
       graphics = ''
         ls -d /sys/class/drm/renderD*/device/driver > /dev/null
       '';
-      # A host must say how it proves that its session is ready.
-      session = "false";
     };
 
     systemd.services = {

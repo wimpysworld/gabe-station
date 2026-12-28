@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "jovian": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798059047,
+        "narHash": "sha256-Kj9zdciauSiBsSrVQHCDHbnjspfE2yAEnB5Z6qZUn+E=",
+        "owner": "Jovian-Experiments",
+        "repo": "Jovian-NixOS",
+        "rev": "b4aac7aebdba55550b1d4b04ccb524b9ed325313",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Jovian-Experiments",
+        "repo": "Jovian-NixOS",
+        "rev": "b4aac7aebdba55550b1d4b04ccb524b9ed325313",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1798352418,
@@ -18,6 +35,7 @@
     },
     "root": {
       "inputs": {
+        "jovian": "jovian",
         "nixpkgs": "nixpkgs"
       }
     }

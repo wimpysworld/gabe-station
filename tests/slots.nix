@@ -25,18 +25,18 @@ run {
 
     boot vm 1 slot-a
     completed slot-a
-    expect slot-a "simulated session started: release 1"
+    expect slot-a "session started: release 1"
     expect slot-a "probe finished: ${one.config.system.build.toplevel}"
 
     boot vm 2 slot-b
     completed slot-b
-    expect slot-b "simulated session started: release 2"
+    expect slot-b "session started: release 2"
     expect slot-b "probe finished: ${two.config.system.build.toplevel}"
 
     # Slot A keeps its label but now holds the store of release 2.
     write_slot vm 1 ${two.config.system.build.storeImage}
     boot vm 1 mismatch
     expect mismatch "store mismatch"
-    refuse mismatch "simulated session started"
+    refuse mismatch "session started"
   '';
 }

@@ -79,7 +79,7 @@ run {
       step() {
         start "$1" "$1-$2" "feed use/$to; $5" \
           -nic "user,host=10.0.2.3,dns=10.0.2.4,guestfwd=tcp:10.0.2.2:8000-cmd:socat - TCP:127.0.0.1:$port"
-        expect "$1-$2" "simulated session started: release $3"
+        expect "$1-$2" "session started: release $3"
         expect "$1-$2" "cut the power"
         refuse "$1-$2" "probe failed"
         trace "$1" "$1-$2"

@@ -3,12 +3,18 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # Only its packages and three of its modules. docs/gaming-mode.md explains which.
+    jovian = {
+      url = "github:Jovian-Experiments/Jovian-NixOS/b4aac7aebdba55550b1d4b04ccb524b9ed325313";
+      flake = false;
+    };
   };
 
   outputs =
     {
       self,
       nixpkgs,
+      jovian,
       ...
     }:
     let
@@ -25,19 +31,25 @@
         linuxPkgs.callPackage ./pkgs/vm {
           image = "${config.system.build.image}/${config.image.filePath}";
         };
-      # Bootable media that installs the release of another host.
-      installerFor =
-        host:
+      host =
+        module:
         nixpkgs.lib.nixosSystem {
-          specialArgs.release = host.config;
+          specialArgs = { inherit jovian; };
+          modules = [ module ];
+        };
+      # Bootable media that installs the release of a console.
+      installerFor =
+        console:
+        nixpkgs.lib.nixosSystem {
+          specialArgs.release = console.config;
           modules = [ ./nixos/installer ];
         };
     in
     {
       nixosConfigurations = {
-        bc250 = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/bc250 ]; };
+        bc250 = host ./nixos/hosts/bc250;
         bc250-installer = installerFor self.nixosConfigurations.bc250;
-        vm = nixpkgs.lib.nixosSystem { modules = [ ./nixos/hosts/vm ]; };
+        vm = host ./nixos/hosts/vm;
         vm-installer = installerFor self.nixosConfigurations.vm;
       };
 
@@ -60,6 +72,7 @@
           installer = import ./tests/installer.nix testLib;
           pairing = import ./tests/pairing.nix testLib;
           recovery = import ./tests/recovery.nix testLib;
+          session = import ./tests/session.nix testLib;
           slots = import ./tests/slots.nix testLib;
           storage = import ./tests/storage.nix testLib;
           update = import ./tests/update.nix testLib;

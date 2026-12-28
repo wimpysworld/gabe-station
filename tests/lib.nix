@@ -34,9 +34,6 @@ let
         {
           system.image.version = version;
 
-          # The virtual network has no address conflicts to wait for.
-          networking.dhcpcd.extraConfig = "noarp";
-
           gabeStation.update = {
             enable = true;
             url = "http://10.0.2.2:8000";
@@ -89,7 +86,7 @@ let
 
           systemd.services.probe = {
             wantedBy = [ "multi-user.target" ];
-            after = [ "simulated-session.service" ];
+            after = [ "greetd.service" ];
             path = [ "/run/current-system/sw" ];
             serviceConfig.StandardOutput = "journal+console";
             script = ''
@@ -108,6 +105,11 @@ let
                   (cd /home/player/saves && sha256sum --quiet --check ../saves.sums) || fail "the saves changed"
                 fi
               }
+              ready() { pgrep --uid player --exact steamwebhelper > /dev/null; }
+              # A step breaks the simulated session on purpose with this file.
+              until ready || [ -e /home/player/simulated-fault ]; do sleep 0.5; done
+              ! ready || echo "session started: release ${version}"
+
               modprobe qemu_fw_cfg
               step="$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
               eval "$step"

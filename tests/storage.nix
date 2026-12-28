@@ -11,6 +11,7 @@ let
       for directory in $private; do
         (umask 077; echo secret > "$directory/fixture")
       done
+      timedatectl set-timezone Europe/London
     fi
 
     for directory in $private; do
@@ -23,6 +24,7 @@ let
     touch /etc/scratch
 
     echo "state: $(find /home/player/save /home/player/.local $private -printf '%m %U %G %p\n' | sort | sha256sum) $(find /home/player/save /home/player/.local $private -type f -exec sha256sum {} + | sort | sha256sum)"
+    echo "zone: $(readlink /etc/localtime)"
     echo "machine: $(systemd-id128 machine-id)"
     echo "size: $(df --output=size --block-size=1G /storage | tail -n 1 | tr -d ' ') GiB"
   '';
@@ -48,6 +50,7 @@ run {
       boot large 1 first
       completed first
       expect first "fixtures written"
+      expect first "zoneinfo/Europe/London"
       expect first "size: 102 GiB"
       sfdisk --dump large/disk.raw > expanded
 
@@ -55,10 +58,11 @@ run {
         set -- $step
         boot large "$1" "$2"
         completed "$2"
-        expect "$2" "simulated session started: release $1"
+        expect "$2" "session started: release $1"
         refuse "$2" "fixtures written"
         same first "$2" state
         same first "$2" machine
+        same first "$2" zone
         same first "$2" size
         sfdisk --dump large/disk.raw | cmp - expanded || abort "$2" "changed the partition table"
       done
@@ -67,7 +71,7 @@ run {
       set_format 2
       boot large 1 newer-format
       expect newer-format "storage refused"
-      refuse newer-format "simulated session started"
+      refuse newer-format "session started"
       [ "$(storage_file "cat system/format")" = 2 ] || abort newer-format "changed the layout version"
 
       # The refusal must leave the data as it was.
@@ -92,7 +96,7 @@ run {
       sfdisk --quiet --delete missing/disk.raw 4
       boot missing 1 missing-storage
       expect missing-storage "emergency mode"
-      refuse missing-storage "simulated session started"
+      refuse missing-storage "session started"
     }
 
     persists & one=$!

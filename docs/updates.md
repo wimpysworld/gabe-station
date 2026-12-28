@@ -41,10 +41,9 @@ While the boot loader counts, `gabe-station-health.service` runs every script in
 | `storage` | The home directory is mounted and the storage partition accepts a write |
 | `profile` | No service in `gabeStation.experiments` runs |
 | `graphics` | A graphics processor has a driver |
-| `session` | Fails. Each host must define what a ready session is |
+| `session` | The interface of Steam runs |
 
-- No probe can need the network. A recovery screen must not make the `session` probe pass.
-- The `bc250` host has no Gaming Mode yet, so it keeps the default `session` probe and cannot confirm a release.
+- No probe can need the network. The maintenance screen must not make the `session` probe pass.
 - List each service that changes hardware settings in `gabeStation.experiments`. Such a service does not start while the boot loader counts, so its first chance is the start after the confirmation. It also never starts from the safe entry.
 - The updater refuses to stage a release while the running one is on trial, because the other slot then holds the only release that is known to work.
 - `systemd-boot` does not count a read-only file, so the kernel image must stay writable.

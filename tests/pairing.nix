@@ -42,7 +42,7 @@ run {
     step() {
       start "$1" "$3" "$4"
       trace "$1" "$3"
-      expect "$3" "simulated session started: release $2"
+      expect "$3" "session started: release $2"
     }
 
     both_directions() {
