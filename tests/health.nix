@@ -20,8 +20,8 @@ let
     late_fault() {
       if grep -q "IMAGE_VERSION=.*2" /etc/os-release; then
         experiment inactive
-        sleep 5
-        systemctl stop simulated-session
+        sleep 20
+        pkill steamwebhelper
         sleep infinity
       fi
       entries "gabe-station_1.efi gabe-station_2+0-3.efi"
@@ -50,7 +50,7 @@ run {
       completed late-fault
       [ "$(grep -c "session started: release 2" late-fault.log)" = 3 ] || abort late-fault "did not make three attempts"
       expect late-fault "the session probe passed, and then failed"
-      expect late-fault "simulated session started: release 1"
+      expect late-fault "session started: release 1"
       refuse late-fault "is confirmed"
     }
 
@@ -62,7 +62,7 @@ run {
       done
       start early after-hangs 'entries "gabe-station_1.efi gabe-station_2+0-3.efi"'
       completed after-hangs
-      expect after-hangs "simulated session started: release 1"
+      expect after-hangs "session started: release 1"
     }
 
     success() {
@@ -73,13 +73,13 @@ run {
 
       start good next "experiment active"
       completed next
-      expect next "simulated session started: release 2"
+      expect next "session started: release 2"
 
       echo "default *@safe" > good/loader.conf
       mcopy -i "$(esp good)" good/loader.conf ::/loader/loader.conf
       start good safe "experiment inactive"
       completed safe
-      expect safe "simulated session started: release 2"
+      expect safe "session started: release 2"
     }
 
     late_fault & one=$!

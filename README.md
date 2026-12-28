@@ -2,7 +2,7 @@
 
 Gabe Station is a NixOS-based immutable Steam console operating system for the AMD BC-250. NixOS builds the image, and the running console has no Nix tools.
 
-The project is in early development. The image boots in a virtual machine with a simulated gaming session. It does not run Steam or support the board yet. [docs/gaming-mode.md](docs/gaming-mode.md) compares the sessions that can run Steam, and records the choice.
+The project is in early development. The console starts Steam in Gaming Mode, but it has run only in a virtual machine, never on the board. [docs/gaming-mode.md](docs/gaming-mode.md) explains the session and what happens when Steam fails.
 
 ## Build
 
@@ -19,6 +19,8 @@ Build the compressed disk image for one host:
 ```sh
 nix build .#nixosConfigurations.vm.config.system.build.image
 ```
+
+The `bc250` image contains Steam, which has an unfree licence. The first build compiles the session packages, because no binary cache has them.
 
 ## Run the virtual machine
 
@@ -52,7 +54,7 @@ Use the repair when neither system slot starts. `vm-installer` is the same media
 
 | Host | Target |
 | --- | --- |
-| `vm` | QEMU virtual machine, with a simulated session |
+| `vm` | QEMU virtual machine, with substitutes for Steam and the compositor |
 | `bc250` | AMD BC-250 board, without board drivers yet |
 | `vm-installer`, `bc250-installer` | USB media that installs or repairs that host |
 
@@ -80,6 +82,7 @@ The first boot expands the storage partition to fill the disk. The console keeps
 | `/var/lib/alsa` | `/storage/system/sound` | Root only |
 | `/var/lib/bluetooth` | `/storage/system/bluetooth` | Root only |
 | `/etc/machine-id` | `/storage/system/machine-id` | Root writes, everyone reads |
+| `/etc/localtime`, the time zone that Steam sets | `/storage/system/localtime` | Root writes, everyone reads |
 
 `/storage/system` also has root-only directories for hardware profiles, swap and update records. Nothing uses them yet.
 

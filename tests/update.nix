@@ -108,13 +108,13 @@ run {
     # Release 2 is on trial, so it must not replace release 1.
     start vm updated 'request stage older "current 2"; request stage newer "unconfirmed 2"'
     completed updated
-    expect updated "simulated session started: release 2"
+    expect updated "session started: release 2"
 
     # Release 2 has no attempts left. The console must not download it again.
     mren -i "$(esp vm)" "::/EFI/Linux/gabe-station_2+2-1.efi" "gabe-station_2+0-3.efi"
     start vm rejected 'request stage good "rejected 2"'
     completed rejected
-    expect rejected "simulated session started: release 1"
+    expect rejected "session started: release 1"
 
     # The free slot is smaller than the store.
     new_disk small
