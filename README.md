@@ -107,6 +107,8 @@ The first boot expands the storage partition to fill the disk. The console keeps
 
 `gabeStation.update` stages a signed release in the free slot. No host enables it yet, because no release feed exists. [docs/updates.md](docs/updates.md) explains the trust rules and the order of the writes.
 
+Steam Settings uses the same updater. [docs/gaming-mode.md](docs/gaming-mode.md#updates-from-steam-settings) has the results that Steam gets.
+
 `gabectl status` shows the last result:
 
 | Result | Meaning |

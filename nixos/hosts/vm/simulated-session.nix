@@ -1,6 +1,6 @@
 # Stands in for Steam, the compositor and the services that need a real board, so that the
 # session runs without a graphics processor. The scripts and units around them are the real ones.
-{ lib, ... }:
+{ lib, pkgs, ... }:
 {
   nixpkgs.overlays = lib.mkOrder 2000 [
     (final: prev: {
@@ -67,6 +67,9 @@
       );
     })
   ];
+
+  # The real client has these in the /usr/bin of its container.
+  environment.etc.steamos-polkit-helpers.source = "${pkgs.jovianPackages.jovian-stubs}/bin/steamos-polkit-helpers";
 
   hardware.graphics.enable = lib.mkForce false;
   services.pipewire.alsa.support32Bit = lib.mkForce false;

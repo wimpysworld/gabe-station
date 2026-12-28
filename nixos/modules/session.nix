@@ -29,6 +29,12 @@ let
     ];
     text = lib.readFile ./session.sh;
   };
+
+  steamosUpdate = pkgs.writeShellApplication {
+    name = "steamos-update";
+    runtimeInputs = [ (pkgs.callPackage ../../pkgs/gabe-stationd { }) ];
+    text = lib.readFile ./steamos-update.sh;
+  };
 in
 {
   imports = map (name: "${jovian}/modules/${name}") [
@@ -59,10 +65,10 @@ in
               '';
             });
             jovian-stubs = packages.jovian-stubs.overrideAttrs (old: {
-              # The stub compares Nix profiles, which the console does not have. 7 means "no update".
+              # The stub compares Nix profiles, which the console does not have.
               buildCommand = old.buildCommand + ''
                 for update in holo-update steamos-polkit-helpers/steamos-update; do
-                  printf '#!/bin/sh\nexit 7\n' > $out/bin/$update
+                  ln --symbolic --force ${lib.getExe steamosUpdate} $out/bin/$update
                 done
               '';
             });

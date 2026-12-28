@@ -13,7 +13,13 @@ sysupdate() { "$SYSUPDATE" --definitions=/etc/gabe-station/update/all "$@"; }
 # Only one request can run at a time.
 exec {lock}> "$runtime/lock"
 flock "$lock"
-trap save_releases EXIT
+finish() {
+  save_releases
+  # Something stopped the download.
+  if grep --quiet '^downloading' "$runtime/state"; then report failed "$candidate"; fi
+}
+trap finish EXIT
+trap 'exit 1' TERM
 
 if [ "$1" = rollback ]; then
   # The boot loader does not choose a release that has no attempts left, unless there is no other.
