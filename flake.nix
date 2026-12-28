@@ -75,6 +75,7 @@
           session = import ./tests/session.nix testLib;
           service = import ./tests/service.nix testLib;
           slots = import ./tests/slots.nix testLib;
+          steam-update = import ./tests/steam-update.nix testLib;
           storage = import ./tests/storage.nix testLib;
           update = import ./tests/update.nix testLib;
         };

@@ -67,7 +67,31 @@ Jovian supports only `nixos-unstable`, and its module stops the evaluation on 26
 | Let `logind` handle the power button, except while Gaming Mode runs | Jovian leaves the button to Steam, so it would do nothing on the maintenance screen |
 | Remove the clean-up in `gamescope-session` | It deletes installed games without a question when less than 500 MB is free |
 | Remove `-w 1280 -h 800` from the Gamescope command | It is the size of the Steam Deck screen |
-| Replace `holo-update` in `jovian-stubs` | The console has no Nix profile, so it always asks for a restart. The replacement reports that there is no update |
+| Replace `holo-update` in `jovian-stubs` | The console has no Nix profile, so it always asks for a restart. The replacement is the adapter below |
+
+## Updates from Steam Settings
+
+Steam starts `/usr/bin/steamos-polkit-helpers/steamos-update`, a path inside its container. `nixos/modules/steamos-update.sh` is that command. It asks `gabe-stationd` for the same jobs as `gabectl`, so Steam cannot start a second updater. [service.md](service.md) explains the jobs.
+
+| Request | Console | Exit code | Output |
+| --- | --- | --- | --- |
+| `--supports-duplicate-detection` | Any | 0 | None |
+| `check`, or `--enable-duplicate-detection check` | A newer release exists | 0 | `available <version>` |
+| | A release waits for a restart | 8 | `staged <version>` |
+| | No newer release, no network, or a feed that the console refuses | 7 | None |
+| No argument, or `--enable-duplicate-detection` | The release is installed, now or before | 0 | Lines such as `42%` |
+| | No newer release | 7 | None |
+| | The installation failed | 1 | Lines such as `42%` |
+
+The requests are the five that [Bazzite documents](https://github.com/ublue-os/bazzite/blob/8fc60394780ae61d5c085ed53602d577599dceb7/system_files/deck/shared/usr/libexec/ogc/os-update). The results differ in three points. Each one comes from a run of the real client in QEMU on 28 December 2026:
+
+- Bazzite answers a failed installation with 7. The client then records a success. With 1, it records a failure.
+- Bazzite answers a check with 7 after an installation. A client that starts again then reports that the console is up to date. With 8, it still asks for the restart.
+- Bazzite prints nothing for a check. The client takes the last word of the output as the version, and otherwise records `parse error`.
+
+`gabectl status` shows which of `offline`, `refused`, `current`, `available`, `staged`, `rejected` and `failed` applies, because Steam cannot tell them all apart.
+
+In the same run, the client installed a signed release through this command and followed its progress. It then recorded that a restart is necessary, and did not restart the console. Nobody has tested this after sign-in or on a BC-250.
 
 ## Use the fallback
 
@@ -79,6 +103,6 @@ A substitute client cannot answer these questions. They need a BC-250 or another
 
 - Does Gamescope start on the board without `--backend headless`, and do games use its Vulkan layer in 32-bit and 64-bit form?
 - Does the power menu still show "Switch to Desktop", and does it have no effect?
-- Which update command does the client start, and does Steam Settings show the result?
+- Does Steam Settings show the update, its progress and its failure to a player who has signed in?
 - Can the player set up Wi-Fi in the first start, when there is no network?
 - Do controller pairing, sound over HDMI, variable refresh rate and HDR work?
