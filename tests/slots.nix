@@ -1,5 +1,10 @@
 # Boots two releases from one disk, then checks that a swapped store is refused.
-{ release, run, ... }:
+{
+  one,
+  run,
+  two,
+  ...
+}:
 let
   probe = ''
     touch /nix/store/probe 2>/dev/null && fail "the store is writable"
@@ -10,12 +15,10 @@ let
       systemctl cat "$unit" 2>/dev/null && fail "$unit exists"
     done
   '';
-  one = release "1" probe;
-  two = release "2" probe;
 in
 run {
   name = "slots";
-  inherit one two;
+  inherit probe;
   script = ''
     new_disk vm
     install_two vm

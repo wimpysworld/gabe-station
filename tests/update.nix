@@ -1,9 +1,10 @@
 # Requests updates from good and bad feeds. Only a signed, newer release for this board is staged.
 {
   keys,
+  one,
   pkgs,
-  release,
   run,
+  two,
   ...
 }:
 let
@@ -49,13 +50,11 @@ let
       request check good "staged 2"
     }
   '';
-  one = release "1" probe;
-  two = release "2" probe;
   name = "gabe-station-vm-stable";
 in
 run {
   name = "update";
-  inherit one two;
+  inherit probe;
   packages = [
     pkgs.gnupg
     pkgs.python3

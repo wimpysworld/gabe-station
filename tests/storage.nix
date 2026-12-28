@@ -1,5 +1,5 @@
 # Checks that player data survives reboots and slot changes, and that unsafe storage is refused.
-{ release, run, ... }:
+{ run, ... }:
 let
   probe = ''
     private="/var/lib/alsa /var/lib/bluetooth /etc/NetworkManager/system-connections
@@ -29,8 +29,7 @@ let
 in
 run {
   name = "storage";
-  one = release "1" probe;
-  two = release "2" probe;
+  inherit probe;
   script = ''
     same() { [ "$(grep -o "$3: .*" "$1.log")" = "$(grep -o "$3: .*" "$2.log")" ] || abort "$2" "changed the $3 line of $1"; }
 

@@ -2,7 +2,7 @@
 # find its own store.
 {
   pkgs,
-  release,
+  releases,
   run,
   ...
 }:
@@ -22,17 +22,10 @@ let
     }
     cut() { echo "cut the power"; sleep infinity; }
   '';
-  releases = map (version: release version probe) [
-    "1"
-    "2"
-    "3"
-  ];
-  one = builtins.elemAt releases 0;
-  two = builtins.elemAt releases 1;
 in
 run {
   name = "pairing";
-  inherit one two;
+  inherit probe;
   packages = [ pkgs.python3 ];
   script = ''
     mkdir feed
