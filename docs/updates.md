@@ -8,7 +8,7 @@
 
 - Only the keys in `gabeStation.update.keyring` can sign a release. The updater would otherwise also trust the keys of other distributions that `systemd` ships.
 - The signature covers `SHA256SUMS`, which holds the name and the hash of each file. The names contain the board and the channel, so a genuine release for another board or channel never matches.
-- The updater installs only a release that is newer than every complete release on the disk. An old signed list therefore cannot downgrade the console. To go back, start the previous release from the disk. That needs no network.
+- The updater installs only a release that is newer than every complete release on the disk. An old signed list therefore cannot downgrade the console. To go back, use `gabectl rollback`. It starts the previous release from the disk and needs no network.
 - The updater writes no more than the size of the free slot. It publishes nothing if a file does not fit or its hash is wrong.
 
 ## Slot identity

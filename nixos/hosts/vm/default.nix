@@ -4,6 +4,7 @@
   imports = [
     "${modulesPath}/profiles/qemu-guest.nix"
     ../../modules/appliance.nix
+    ./simulated-hardware.nix
     ./simulated-session.nix
   ];
 

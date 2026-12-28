@@ -87,7 +87,10 @@ let
           systemd.services.probe = {
             wantedBy = [ "multi-user.target" ];
             after = [ "greetd.service" ];
-            path = [ "/run/current-system/sw" ];
+            path = [
+              "/run/current-system/sw"
+              pkgs.jq
+            ];
             serviceConfig.StandardOutput = "journal+console";
             script = ''
               set -E

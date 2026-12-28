@@ -56,6 +56,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.curl
+      pkgs.gnugrep
       pkgs.gnupgMinimal
       pkgs.gnused
       pkgs.jq
@@ -70,6 +71,25 @@ let
       SYSTEMD_OPENPGP_KEYRING = cfg.keyring;
     };
     text = lib.readFile ./boot-partition.sh + lib.readFile ./update.sh;
+  };
+
+  service = operation: {
+    unitConfig = {
+      RequiresMountsFor = "/storage";
+      # A player can repeat a request at any time.
+      StartLimitIntervalSec = 0;
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe updater} ${operation}";
+      # systemd-sysupdate reports its progress here. `systemctl status` shows it.
+      NotifyAccess = "all";
+      # The boot partition is mounted for this service only.
+      PrivateMounts = true;
+      PrivateTmp = true;
+      RuntimeDirectory = "gabe-station";
+      RuntimeDirectoryPreserve = true;
+    };
   };
 in
 {
@@ -111,23 +131,14 @@ in
         description = "Gabe Station update (%i)";
         wants = [ "network-online.target" ];
         after = [ "network-online.target" ];
-        unitConfig = {
-          RequiresMountsFor = "/storage";
-          # A player can repeat a request at any time.
-          StartLimitIntervalSec = 0;
-        };
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = "${lib.getExe updater} %i";
-          # systemd-sysupdate reports its progress here. `systemctl status` shows it.
-          NotifyAccess = "all";
-          # The boot partition is mounted for this service only.
-          PrivateMounts = true;
-          PrivateTmp = true;
-          RuntimeDirectory = "gabe-station";
-          RuntimeDirectoryPreserve = true;
-        };
-      };
+      }
+      // service "%i";
+
+      # The previous release is on the disk, so this needs no network.
+      systemd.services.gabe-station-rollback = {
+        description = "Return to the previous Gabe Station release";
+      }
+      // service "rollback";
     })
   ];
 }

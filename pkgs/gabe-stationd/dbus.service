@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=world.wimpys.GabeStation1
+Exec=/bin/false
+User=root
+SystemdService=gabe-stationd.service

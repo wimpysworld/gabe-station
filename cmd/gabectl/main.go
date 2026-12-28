@@ -1,0 +1,150 @@
+// Command gabectl controls the console through gabe-stationd.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/wimpysworld/gabe-station/internal/station"
+)
+
+const usage = `Usage: gabectl <command>
+
+  status [--json]      Show the releases, the profile and the newest job
+  check                Look for a newer release
+  stage                Install the newest release in the free slot
+  restart <release>    Restart into the release that status shows as next
+  rollback             Start the previous release at the next restart
+  profile <name>       Select a hardware profile
+  test <name>          Run a hardware test
+  diagnostics          Print a report without private data
+
+A job continues when gabectl stops. Run the same command again to follow it.
+`
+
+// Each command that starts a job, with its method. The bool says whether it takes a name.
+var jobs = map[string]struct {
+	method string
+	named  bool
+}{
+	"check":    {"Check", false},
+	"stage":    {"Stage", false},
+	"rollback": {"Rollback", false},
+	"profile":  {"SetProfile", true},
+	"test":     {"RunTest", true},
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "gabectl:", err)
+		os.Exit(1)
+	}
+}
+
+func run(arguments []string) error {
+	if len(arguments) == 0 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	command, rest := arguments[0], arguments[1:]
+	if command == "help" || command == "--help" || command == "-h" {
+		fmt.Print(usage)
+		return nil
+	}
+
+	client, err := station.Connect()
+	if err != nil {
+		return err
+	}
+	job, isJob := jobs[command]
+	switch {
+	case isJob && (len(rest) == 1) == job.named && len(rest) < 2:
+		id, err := client.Call(job.method, rest...)
+		if err != nil {
+			return err
+		}
+		return follow(client, id)
+	case command == "status" && len(rest) == 0:
+		status, err := client.Status()
+		if err == nil {
+			show(status)
+		}
+		return err
+	case command == "status" && len(rest) == 1 && rest[0] == "--json":
+		text, err := client.Call("Status")
+		if err == nil {
+			fmt.Println(text)
+		}
+		return err
+	case command == "restart" && len(rest) == 1:
+		_, err := client.Call("Restart", rest[0])
+		return err
+	case command == "diagnostics" && len(rest) == 0:
+		text, err := client.Call("Diagnostics")
+		fmt.Print(text)
+		return err
+	}
+	fmt.Fprint(os.Stderr, usage)
+	os.Exit(2)
+	return nil
+}
+
+// follow shows the progress of a job until it ends.
+func follow(client *station.Client, id string) error {
+	progress := -1
+	for {
+		status, err := client.Status()
+		if err != nil {
+			return err
+		}
+		if status.Job == nil || status.Job.ID != id {
+			return errors.New("another job has replaced this one")
+		}
+		switch status.Job.State {
+		case station.Done:
+			fmt.Println(status.Job.Result)
+			return nil
+		case station.Failed:
+			return errors.New(status.Job.Result)
+		}
+		if status.Job.Progress > progress {
+			progress = status.Job.Progress
+			fmt.Printf("%d%%\n", progress)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func show(status station.Status) {
+	trial := ""
+	if status.Trial {
+		trial = " (on trial)"
+	}
+	fmt.Printf("Release:   %s%s\n", status.Release, trial)
+	fmt.Printf("Next:      %s\n", status.Next)
+	if status.Previous != "" {
+		fmt.Printf("Previous:  %s\n", status.Previous)
+	}
+	if status.Update != "" {
+		fmt.Printf("Update:    %s\n", status.Update)
+	}
+	for _, name := range slices.Sorted(maps.Keys(status.Profiles)) {
+		mark := " "
+		if name == status.Profile {
+			mark = "*"
+		}
+		fmt.Printf("Profile: %s %s - %s\n", mark, name, status.Profiles[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(status.Tests)) {
+		fmt.Printf("Test:      %s - %s\n", name, status.Tests[name])
+	}
+	if status.Job != nil {
+		job := status.Job
+		fmt.Println(strings.Join(strings.Fields("Job: "+job.Operation+" "+job.Argument+" "+job.State+" "+job.Result), " "))
+	}
+}

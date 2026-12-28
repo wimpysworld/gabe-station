@@ -7,3 +7,9 @@ boot="$(lsblk --json --output PATH,PARTTYPENAME "$disk" | jq --raw-output '.bloc
 ln --symbolic --force --no-dereference "$disk" "$runtime/disk"
 mkdir --parents "$runtime/esp"
 mount "$boot" "$runtime/esp"
+
+# Saves the names of the boot entries, oldest first, for gabe-stationd.
+save_releases() {
+  (cd "$runtime/esp/EFI/Linux" && printf '%s\n' *.efi) | sort --version-sort > "$runtime/releases.$$"
+  mv "$runtime/releases.$$" "$runtime/releases"
+}
