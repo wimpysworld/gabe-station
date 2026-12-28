@@ -2,7 +2,7 @@
 
 Gabe Station is a NixOS-based immutable Steam console operating system for the AMD BC-250. NixOS builds the image, and the running console has no Nix tools.
 
-The project is in early development. The image boots in a virtual machine with a simulated gaming session. It does not run Steam or support the board yet.
+The project is in early development. The image boots in a virtual machine with a simulated gaming session. It does not run Steam or support the board yet. [docs/gaming-mode.md](docs/gaming-mode.md) compares the sessions that can run Steam, and records the choice.
 
 ## Build
 
