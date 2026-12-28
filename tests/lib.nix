@@ -153,6 +153,7 @@ in
           wait "$vm" || true
           tr -d '\r' < "$1/serial.log" > "$2.log"
           ! grep -q "saves written" "$2.log" || touch "$1/saves"
+          refuse "$2" "the saves changed"
         }
 
         # trace <directory> <log name>: adds the slots and boot entries after a boot to its log.
