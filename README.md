@@ -8,7 +8,7 @@ The project is in early development. The console starts Steam in Gaming Mode, bu
 
 You need [Nix](https://nixos.org/download/) with flakes enabled on `x86_64-linux`. You do not need a BC-250.
 
-Check that every host evaluates, and test the system slots, the storage, the updates and the installer in QEMU. This needs KVM:
+Check that every host evaluates, and test the system slots, the storage, the updates, the service and the installer in QEMU. This needs KVM:
 
 ```sh
 nix flake check
@@ -84,21 +84,30 @@ The first boot expands the storage partition to fill the disk. The console keeps
 | `/etc/machine-id` | `/storage/system/machine-id` | Root writes, everyone reads |
 | `/etc/localtime`, the time zone that Steam sets | `/storage/system/localtime` | Root writes, everyone reads |
 
-`/storage/system` also has root-only directories for hardware profiles, swap and update records. Nothing uses them yet.
+`/storage/system` also has root-only directories for the hardware profile, swap and update records. Nothing uses the last two yet.
 
 `/storage/system/format` records the version of this layout. A release that needs a different version stops before the session starts, and leaves the data unchanged. The boot also stops if the storage partition is missing.
+
+## Control
+
+`gabectl` controls the console from a shell. [docs/service.md](docs/service.md) explains the service behind it, and who can use it.
+
+| Command | Effect |
+| --- | --- |
+| `gabectl status` | Shows the releases, the profile, the tests and the newest job |
+| `gabectl check` | Looks for a newer release |
+| `gabectl stage` | Installs it in the free slot. The console never restarts by itself |
+| `gabectl restart <release>` | Restarts into the release that the status shows as next |
+| `gabectl rollback` | Starts the previous release at the next restart |
+| `gabectl profile <name>` | Selects a hardware profile |
+| `gabectl test <name>` | Runs a hardware test |
+| `gabectl diagnostics` | Prints a report without private data |
 
 ## Updates
 
 `gabeStation.update` stages a signed release in the free slot. No host enables it yet, because no release feed exists. [docs/updates.md](docs/updates.md) explains the trust rules and the order of the writes.
 
-| Command | Effect |
-| --- | --- |
-| `systemctl start gabe-station-update@check` | Looks for a newer release |
-| `systemctl start gabe-station-update@stage` | Installs it in the free slot. The console never restarts by itself |
-| `systemctl status gabe-station-update@stage` | Shows the progress in per cent |
-
-The last result is in `/run/gabe-station/state`:
+`gabectl status` shows the last result:
 
 | Result | Meaning |
 | --- | --- |
@@ -108,7 +117,7 @@ The last result is in `/run/gabe-station/state`:
 | `available <version>` | A newer release exists |
 | `downloading <version>` | The release is on its way to the free slot |
 | `staged <version>` | The release starts at the next restart |
-| `rejected <version>` | The newest release failed three starts, so the previous one runs. Only a newer release replaces it |
+| `rejected <version>` | The newest release failed three starts, or you returned to the previous one. Only a newer release replaces it |
 | `unconfirmed <version>` | The running release is still on trial, so nothing was installed. Another request tries again |
 | `failed <version>` | The release was not installed. Another request tries again |
 

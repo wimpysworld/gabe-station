@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <!-- Only the player at the console can use these operations, and never needs a password. -->
+  <action id="world.wimpys.gabestation.check">
+    <description>Look for a newer release</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.stage">
+    <description>Install the newest release</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.restart">
+    <description>Restart into a release</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.rollback">
+    <description>Return to the previous release</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.profile">
+    <description>Select a hardware profile</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.test">
+    <description>Run a hardware test</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="world.wimpys.gabestation.diagnostics">
+    <description>Read the diagnostic report</description>
+    <message>Gabe Station needs your permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

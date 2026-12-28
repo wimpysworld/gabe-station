@@ -1,0 +1,96 @@
+// Package station holds the D-Bus interface that gabe-stationd offers to its clients.
+package station
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/godbus/dbus/v5"
+)
+
+// The number at the end is the version. An incompatible change needs a new name.
+const (
+	Name = "world.wimpys.GabeStation1"
+	Path = dbus.ObjectPath("/world/wimpys/GabeStation1")
+
+	ErrNotAuthorised = Name + ".Error.NotAuthorised"
+	ErrBusy          = Name + ".Error.Busy"
+	ErrRefused       = Name + ".Error.Refused"
+	ErrFailed        = Name + ".Error.Failed"
+)
+
+// States of a job.
+const (
+	Running = "running"
+	Done    = "done"
+	Failed  = "failed"
+)
+
+// Job is the newest operation. It outlives the client that requested it, and the service.
+type Job struct {
+	ID        string `json:"id"`
+	Operation string `json:"operation"`
+	Argument  string `json:"argument,omitempty"`
+	State     string `json:"state"`
+	// Progress is in per cent. It is -1 when the operation does not report any.
+	Progress int    `json:"progress"`
+	Result   string `json:"result,omitempty"`
+}
+
+// Status is what the console knows without a network.
+type Status struct {
+	// Release runs now, Next starts after a restart, and Previous is the target of a rollback.
+	Release  string `json:"release"`
+	Next     string `json:"next"`
+	Previous string `json:"previous,omitempty"`
+	// Trial is true until the health checks confirm the running release.
+	Trial bool `json:"trial"`
+	// Update is the last result of the updater, such as "staged 2".
+	Update   string            `json:"update,omitempty"`
+	Profile  string            `json:"profile"`
+	Profiles map[string]string `json:"profiles"`
+	Tests    map[string]string `json:"tests"`
+	Job      *Job              `json:"job,omitempty"`
+}
+
+// Client calls the service.
+type Client struct{ object dbus.BusObject }
+
+// Connect opens the system bus. The bus starts the service when needed.
+func Connect() (*Client, error) {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return nil, err
+	}
+	return &Client{conn.Object(Name, Path)}, nil
+}
+
+// Call runs a method that takes strings and returns at most one string.
+func (c *Client) Call(method string, arguments ...string) (string, error) {
+	values := make([]any, len(arguments))
+	for i, argument := range arguments {
+		values[i] = argument
+	}
+	call := c.object.Call(Name+"."+method, 0, values...)
+	if call.Err != nil {
+		return "", call.Err
+	}
+	if len(call.Body) == 0 {
+		return "", nil
+	}
+	answer, ok := call.Body[0].(string)
+	if !ok {
+		return "", fmt.Errorf("%s returned %T", method, call.Body[0])
+	}
+	return answer, nil
+}
+
+// Status reads the state of the console.
+func (c *Client) Status() (Status, error) {
+	var status Status
+	text, err := c.Call("Status")
+	if err == nil {
+		err = json.Unmarshal([]byte(text), &status)
+	}
+	return status, err
+}

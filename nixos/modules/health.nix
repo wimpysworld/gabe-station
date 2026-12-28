@@ -44,6 +44,7 @@ let
     ];
     text = lib.readFile ./boot-partition.sh + ''
       ${config.systemd.package}/lib/systemd/systemd-bless-boot --path="$runtime/esp" good
+      save_releases
       echo "release ${config.system.image.version} is confirmed"
     '';
   };

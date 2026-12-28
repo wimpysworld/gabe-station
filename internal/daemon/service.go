@@ -1,0 +1,289 @@
+// Package daemon runs the operations of the console for authorised clients.
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/introspect"
+
+	"github.com/wimpysworld/gabe-station/internal/station"
+)
+
+const (
+	runtimeDirectory = "/run/gabe-station"
+	selectedProfile  = "/storage/system/profiles/selected"
+	// The boot loader sets this variable when it counts the start, so the release is on trial.
+	countedStart = "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
+	safeProfile  = "safe"
+	policyAction = "world.wimpys.gabestation."
+)
+
+// Config is what the image offers. Nix writes it, so a client can only name what is in it.
+type Config struct {
+	Release  string            `json:"release"`
+	Updates  bool              `json:"updates"`
+	Profiles map[string]string `json:"profiles"`
+	Tests    map[string]string `json:"tests"`
+}
+
+type service struct {
+	conn   *dbus.Conn
+	config Config
+	jobs   *jobs
+}
+
+// refusal explains why the console does not do what an authorised client asks.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// Run offers the service on the system bus until the bus closes.
+func Run(config Config) error {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	s := &service{conn: conn, config: config}
+	s.jobs = &jobs{
+		units:      systemd{conn},
+		operations: operations(config),
+		record:     filepath.Join(runtimeDirectory, "job.json"),
+		result:     s.result,
+		changed: func() {
+			if err := conn.Emit(station.Path, station.Name+".Changed"); err != nil {
+				log.Printf("could not signal a change: %v", err)
+			}
+		},
+		interval: 250 * time.Millisecond,
+	}
+	if err := s.jobs.recover(); err != nil {
+		return err
+	}
+
+	if err := conn.Export(s, station.Path, station.Name); err != nil {
+		return err
+	}
+	node := &introspect.Node{Interfaces: []introspect.Interface{
+		introspect.IntrospectData,
+		{Name: station.Name, Methods: introspect.Methods(s), Signals: []introspect.Signal{{Name: "Changed"}}},
+	}}
+	if err := conn.Export(introspect.NewIntrospectable(node), station.Path, "org.freedesktop.DBus.Introspectable"); err != nil {
+		return err
+	}
+	reply, err := conn.RequestName(station.Name, dbus.NameFlagDoNotQueue)
+	if err != nil {
+		return err
+	}
+	if reply != dbus.RequestNameReplyPrimaryOwner {
+		return errors.New("another process owns " + station.Name)
+	}
+	<-conn.Context().Done()
+	return errors.New("the system bus closed")
+}
+
+func operations(config Config) []operation {
+	var all []operation
+	if config.Updates {
+		all = append(all,
+			operation{name: "check", unit: "gabe-station-update@check.service"},
+			operation{name: "stage", unit: "gabe-station-update@stage.service"},
+			operation{name: "rollback", unit: "gabe-station-rollback.service"})
+	}
+	for name := range config.Profiles {
+		all = append(all, operation{name: "profile", argument: name, unit: "gabe-station-profile.service", restart: true})
+	}
+	for name := range config.Tests {
+		all = append(all, operation{name: "test", argument: name, unit: "gabe-station-test-" + name + ".service"})
+	}
+	return all
+}
+
+func (s *service) result(op operation, succeeded bool) string {
+	switch op.name {
+	case "profile":
+		return op.argument
+	case "test":
+		if succeeded {
+			return "passed"
+		}
+		return "failed"
+	case "rollback":
+		if !succeeded {
+			return "failed"
+		}
+	}
+	return readLine(filepath.Join(runtimeDirectory, "state"))
+}
+
+func readLine(path string) string {
+	data, _ := os.ReadFile(path)
+	return strings.TrimSpace(string(data))
+}
+
+func (s *service) releases() releases {
+	names, _ := os.ReadFile(filepath.Join(runtimeDirectory, "releases"))
+	return parseReleases(string(names), s.config.Release)
+}
+
+func (s *service) status() station.Status {
+	disk := s.releases()
+	profile := readLine(selectedProfile)
+	if _, ok := s.config.Profiles[profile]; !ok || s.hardwareIsFree() != nil {
+		profile = safeProfile
+	}
+	return station.Status{
+		Release:  s.config.Release,
+		Next:     disk.next,
+		Previous: disk.previous,
+		Trial:    disk.trial,
+		Update:   readLine(filepath.Join(runtimeDirectory, "state")),
+		Profile:  profile,
+		Profiles: s.config.Profiles,
+		Tests:    s.config.Tests,
+		Job:      s.jobs.snapshot(),
+	}
+}
+
+// authorise asks polkit whether the sender can do this. It never opens a password dialogue.
+func (s *service) authorise(sender dbus.Sender, action string) error {
+	subject := struct {
+		Kind    string
+		Details map[string]dbus.Variant
+	}{"system-bus-name", map[string]dbus.Variant{"name": dbus.MakeVariant(string(sender))}}
+	var answer struct {
+		Authorised, Challenge bool
+		Details               map[string]string
+	}
+	err := s.conn.Object("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority").
+		Call("org.freedesktop.PolicyKit1.Authority.CheckAuthorization", 0, subject, policyAction+action, map[string]string{}, uint32(0), "").
+		Store(&answer)
+	if err != nil {
+		return fmt.Errorf("polkit did not answer: %w", err)
+	}
+	if !answer.Authorised {
+		return errNotAuthorised
+	}
+	return nil
+}
+
+var errNotAuthorised = errors.New("you are not authorised to do this")
+
+func reply(err error) *dbus.Error {
+	if err == nil {
+		return nil
+	}
+	name := station.ErrFailed
+	var refused refusal
+	switch {
+	case errors.Is(err, errNotAuthorised):
+		name = station.ErrNotAuthorised
+	case errors.Is(err, errBusy):
+		name = station.ErrBusy
+	case errors.As(err, &refused):
+		name = station.ErrRefused
+	}
+	return dbus.NewError(name, []any{err.Error()})
+}
+
+func (s *service) request(sender dbus.Sender, name, argument string, prepare func() error) (string, *dbus.Error) {
+	if err := s.authorise(sender, name); err != nil {
+		return "", reply(err)
+	}
+	id, err := s.jobs.request(name, argument, prepare)
+	if err == nil {
+		log.Printf("%s requested %s %s: job %s", sender, name, argument, id)
+	}
+	return id, reply(err)
+}
+
+func ready() error { return nil }
+
+// Status returns a station.Status as JSON. Everyone can read it.
+func (s *service) Status() (string, *dbus.Error) {
+	data, err := json.Marshal(s.status())
+	return string(data), reply(err)
+}
+
+// Check looks for a newer release.
+func (s *service) Check(sender dbus.Sender) (string, *dbus.Error) {
+	return s.request(sender, "check", "", ready)
+}
+
+// Stage installs the newest release in the free slot. It never restarts the console.
+func (s *service) Stage(sender dbus.Sender) (string, *dbus.Error) {
+	return s.request(sender, "stage", "", ready)
+}
+
+// Rollback makes the previous release the next one to start.
+func (s *service) Rollback(sender dbus.Sender) (string, *dbus.Error) {
+	return s.request(sender, "rollback", "", func() error {
+		if s.releases().previous == "" {
+			return refusal("there is no previous release")
+		}
+		return nil
+	})
+}
+
+// SetProfile selects and applies a hardware profile.
+func (s *service) SetProfile(name string, sender dbus.Sender) (string, *dbus.Error) {
+	return s.request(sender, "profile", name, func() error {
+		if err := s.hardwareIsFree(); err != nil {
+			return err
+		}
+		// The unit saves the choice after it has applied the profile.
+		return writeFile(filepath.Join(runtimeDirectory, "profile"), []byte(name+"\n"))
+	})
+}
+
+// RunTest runs a hardware test.
+func (s *service) RunTest(name string, sender dbus.Sender) (string, *dbus.Error) {
+	return s.request(sender, "test", name, s.hardwareIsFree)
+}
+
+// hardwareIsFree has the same rules as gabeStation.experiments.
+func (s *service) hardwareIsFree() error {
+	if _, err := os.Stat(countedStart); err == nil {
+		return refusal("this release started on trial, so restart the console after its confirmation")
+	}
+	if slices.Contains(strings.Fields(readLine("/proc/cmdline")), "gabe.safe") {
+		return refusal("the console runs in safe mode")
+	}
+	return nil
+}
+
+// Restart restarts the console. The client names the release that the player has confirmed.
+func (s *service) Restart(release string, sender dbus.Sender) *dbus.Error {
+	if err := s.authorise(sender, "restart"); err != nil {
+		return reply(err)
+	}
+	return reply(s.jobs.exclusive(func() error {
+		if next := s.releases().next; release != next {
+			return refusal(fmt.Sprintf("release %q starts next, not %q", next, release))
+		}
+		return s.conn.Object("org.freedesktop.login1", "/org/freedesktop/login1").
+			Call("org.freedesktop.login1.Manager.Reboot", 0, false).Err
+	}))
+}
+
+// Diagnostics returns a report without private data.
+func (s *service) Diagnostics(sender dbus.Sender) (string, *dbus.Error) {
+	if err := s.authorise(sender, "diagnostics"); err != nil {
+		return "", reply(err)
+	}
+	status, err := json.MarshalIndent(s.status(), "", "  ")
+	if err != nil {
+		return "", reply(err)
+	}
+	return diagnostics(string(status)), nil
+}

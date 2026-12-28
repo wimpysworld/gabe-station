@@ -1,4 +1,4 @@
-# Checks for a signed release, or stages it in the inactive slot.
+# Checks for a signed release, stages it in the inactive slot, or returns to the previous release.
 # The result is one line in /run/gabe-station/state: a word, and a version where one applies.
 
 report() {
@@ -13,6 +13,21 @@ sysupdate() { "$SYSUPDATE" --definitions=/etc/gabe-station/update/all "$@"; }
 # Only one request can run at a time.
 exec {lock}> "$runtime/lock"
 flock "$lock"
+trap save_releases EXIT
+
+if [ "$1" = rollback ]; then
+  # The boot loader does not choose a release that has no attempts left, unless there is no other.
+  mapfile -t usable < <(printf '%s\n' "$kernel"_*.efi | grep --invert-match '+0[-.]' | sort --version-sort)
+  if [ "${#usable[@]}" -lt 2 ]; then
+    echo "there is no previous release"
+    exit 1
+  fi
+  release="$(sed 's/.*_//; s/\.efi$//; s/+.*//' <<< "${usable[-1]}")"
+  mv "${usable[-1]}" "${kernel}_$release+0-0.efi"
+  sync --file-system "$runtime/esp"
+  report rejected "$release"
+  exit
+fi
 
 if ! curl --silent --fail --max-time 30 --output /dev/null "$FEED/SHA256SUMS"; then
   report offline
@@ -30,7 +45,9 @@ if [ -z "$candidate" ]; then
   # The kernel is published last, so each kernel here belongs to a complete release.
   # Its name can end with the attempts that are left, such as `+0-3`.
   newest="$(printf '%s\n' "$kernel"_*.efi | sed 's/.*_//; s/\.efi$//; s/+.*//' | sort --version-sort | tail --lines 1)"
-  if [ "$newest" = "$RUNNING" ]; then
+  if ls "${kernel}_$newest+0-0.efi" > /dev/null 2>&1; then
+    report rejected "$newest"
+  elif [ "$newest" = "$RUNNING" ]; then
     report current "$RUNNING"
   elif ls "${kernel}_$newest+0-"* > /dev/null 2>&1; then
     report rejected "$newest"
