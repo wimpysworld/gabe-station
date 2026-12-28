@@ -2,7 +2,12 @@
 #
 # The storage partition holds the player's home in /storage/home and root-only state in
 # /storage/system. Everything else on the running console is discarded at power off.
-{ lib, utils, ... }:
+{
+  lib,
+  pkgs,
+  utils,
+  ...
+}:
 let
   device = "/dev/disk/by-partlabel/storage";
 
@@ -96,21 +101,16 @@ in
     };
   };
 
-  # Steam sets the time zone. That is a link, which a bind mount cannot replace.
-  systemd.paths.save-time-zone = {
-    description = "Watch the time zone";
-    wantedBy = [ "paths.target" ];
-    pathConfig.PathChanged = "/etc/localtime";
-  };
-  systemd.services.save-time-zone = {
-    description = "Save the time zone";
-    serviceConfig.Type = "oneshot";
-    script = ''
+  # Steam sets the time zone through this service, which stops 30 seconds after its last request.
+  # The time zone is a link, which a bind mount cannot replace.
+  systemd.services.systemd-timedated = {
+    unitConfig.RequiresMountsFor = "/storage";
+    serviceConfig.ExecStopPost = "+${pkgs.writeShellScript "save-time-zone" ''
       saved=/storage/system/localtime
-      cp -P --remove-destination /etc/localtime "$saved.tmp"
-      mv --no-target-directory "$saved.tmp" "$saved"
-      sync --file-system /storage
-    '';
+      ${pkgs.coreutils}/bin/cp -P --remove-destination /etc/localtime "$saved.tmp"
+      ${pkgs.coreutils}/bin/mv --no-target-directory "$saved.tmp" "$saved"
+      ${pkgs.coreutils}/bin/sync --file-system /storage
+    ''}";
   };
 
   # The fixed user ID keeps the ownership of saved files the same in every release.

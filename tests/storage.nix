@@ -12,7 +12,6 @@ let
         (umask 077; echo secret > "$directory/fixture")
       done
       timedatectl set-timezone Europe/London
-      until readlink /storage/system/localtime | grep -q London; do sleep 0.5; done
     fi
 
     for directory in $private; do
