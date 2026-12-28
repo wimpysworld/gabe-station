@@ -3,7 +3,7 @@
 {
   keys,
   pkgs,
-  release,
+  releases,
   run,
   ...
 }:
@@ -45,17 +45,10 @@ let
       cut
     }
   '';
-  releases = map (version: release version probe) [
-    "1"
-    "2"
-    "3"
-  ];
-  one = builtins.elemAt releases 0;
-  two = builtins.elemAt releases 1;
 in
 run {
   name = "recovery";
-  inherit one two;
+  inherit probe;
   packages = [
     pkgs.gnupg
     pkgs.python3

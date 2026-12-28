@@ -24,12 +24,11 @@ let
         GNUPGHOME=$out/good gpg --export > $public
         rm -f $out/*/S.*
       '';
-in
-{
-  # A release that runs a probe script after the session, then the script of `start`, and then
-  # powers off.
+
+  # A release that runs the script of `start` after the session, and then powers off. All tests
+  # share these releases, so what only one test needs must have no effect on the others.
   release =
-    version: probe:
+    version:
     host.extendModules {
       modules = [
         {
@@ -58,6 +57,36 @@ in
             };
           };
 
+          # Stops the boot before the health checks can run.
+          boot.initrd.systemd.services.hang = {
+            requiredBy = [ "initrd-root-fs.target" ];
+            before = [ "sysroot.mount" ];
+            unitConfig = {
+              ConditionKernelCommandLine = "hang";
+              DefaultDependencies = false;
+            };
+            serviceConfig = {
+              Type = "oneshot";
+              TimeoutStartSec = "infinity";
+              StandardOutput = "journal+console";
+            };
+            script = ''
+              echo "cut the power"
+              sleep infinity
+            '';
+          };
+
+          gabeStation.experiments = [ "experiment" ];
+          systemd.services.experiment = {
+            wantedBy = [ "multi-user.target" ];
+            before = [ "probe.service" ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+            };
+            script = "true";
+          };
+
           systemd.services.probe = {
             wantedBy = [ "multi-user.target" ];
             after = [ "simulated-session.service" ];
@@ -67,7 +96,6 @@ in
               set -E
               fail() { echo "probe failed: $1"; }
               trap 'fail "it stopped in: $BASH_COMMAND"; systemctl poweroff' ERR
-              ${probe}
 
               # Every start checks the saves that the first start of the disk wrote. A console that
               # restarts by itself runs the same step again.
@@ -81,7 +109,8 @@ in
                 fi
               }
               modprobe qemu_fw_cfg
-              eval "$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
+              step="$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/step/raw)"
+              eval "$step"
               echo "probe finished: $(readlink -f /run/current-system)"
               systemctl poweroff
             '';
@@ -90,14 +119,30 @@ in
       ];
     };
 
-  inherit installerFor keys pkgs;
+  releases = map release [
+    "1"
+    "2"
+    "3"
+  ];
+  one = builtins.elemAt releases 0;
+  two = builtins.elemAt releases 1;
+in
+{
+  inherit
+    installerFor
+    keys
+    one
+    pkgs
+    releases
+    two
+    ;
 
-  # Runs a script with release `one` in slot A and release `two` for slot B.
+  # Runs a script with release 1 in slot A and release 2 for slot B. Each start runs `probe` in
+  # the virtual machine before the script of `start`.
   run =
     {
       name,
-      one,
-      two ? one,
+      probe,
       packages ? [ ],
       script,
     }:
@@ -142,7 +187,11 @@ in
         # start <directory> <log name> [<script to run after the probe> [<QEMU option>...]]
         start() {
           : > "$1/serial.log"
-          { [ -e "$1/saves" ] && echo "saves old" || echo "saves new"; echo "''${3-}"; } > "$1/step"
+          {
+            cat ${pkgs.writeText "probe" probe}
+            [ -e "$1/saves" ] && echo "saves old" || echo "saves new"
+            echo "''${3-}"
+          } > "$1/step"
           timeout 600 gabe-station-vm "$1" -fw_cfg "name=opt/step,file=$1/step" "''${@:4}" < /dev/null > /dev/null &
           vm=$!
           # A refused boot never powers off, so stop at the emergency shell.

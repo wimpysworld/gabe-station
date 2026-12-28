@@ -1,13 +1,13 @@
 # Installs and repairs a disk from USB media, and checks that no other disk changes.
 {
   installerFor,
+  one,
   pkgs,
-  release,
   run,
   ...
 }:
 let
-  one = release "1" ''
+  probe = ''
     if [ ! -e /home/player/save ]; then
       echo "fixtures written"
       runuser -u player -- sh -c 'umask 077; echo save > ~/save'
@@ -20,7 +20,7 @@ let
 in
 run {
   name = "installer";
-  inherit one;
+  inherit probe;
   packages = [ pkgs.python3 ];
   script = ''
     # disks <directory>: a target with other data, a small disk, and a console to leave alone.

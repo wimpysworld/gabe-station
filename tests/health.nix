@@ -1,5 +1,5 @@
 # A new release gets three attempts. Only a session that stays ready confirms it.
-{ release, run, ... }:
+{ run, ... }:
 let
   probe = ''
     published() {
@@ -33,49 +33,10 @@ let
       experiment inactive
     }
   '';
-  build =
-    version: module:
-    (release version probe).extendModules {
-      modules = [
-        module
-        {
-          gabeStation.experiments = [ "experiment" ];
-          systemd.services.experiment = {
-            wantedBy = [ "multi-user.target" ];
-            before = [ "probe.service" ];
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-            };
-            script = "true";
-          };
-        }
-      ];
-    };
-  one = build "1" { };
-  two = build "2" {
-    boot.initrd.systemd.services.hang = {
-      requiredBy = [ "initrd-root-fs.target" ];
-      before = [ "sysroot.mount" ];
-      unitConfig = {
-        ConditionKernelCommandLine = "hang";
-        DefaultDependencies = false;
-      };
-      serviceConfig = {
-        Type = "oneshot";
-        TimeoutStartSec = "infinity";
-        StandardOutput = "journal+console";
-      };
-      script = ''
-        echo "cut the power"
-        sleep infinity
-      '';
-    };
-  };
 in
 run {
   name = "health";
-  inherit one two;
+  inherit probe;
   script = ''
     new_trial() {
       new_disk "$1"
