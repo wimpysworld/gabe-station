@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Text that identifies a person, a console or a network in any log.
@@ -81,10 +83,12 @@ func secrets() []string {
 
 // diagnostics collects a report without private data.
 func diagnostics(status string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	var report strings.Builder
 	section := func(title, text string) { fmt.Fprintf(&report, "== %s\n%s\n", title, strings.TrimSpace(text)) }
 	command := func(title, name string, arguments ...string) {
-		output, err := exec.Command(name, arguments...).CombinedOutput()
+		output, err := exec.CommandContext(ctx, name, arguments...).CombinedOutput()
 		if err != nil {
 			output = fmt.Appendf(output, "%s: %v", name, err)
 		}

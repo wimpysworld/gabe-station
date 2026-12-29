@@ -2,7 +2,7 @@
 license: BlueOak-1.0.0
 
 languages:
-  go: false
+  go: true
   rust: false
   python: false
   shell: false
@@ -330,3 +330,19 @@ swatches:
 
   - path: .tailor.yml
     alteration: always
+
+  - path: .golangci.yml
+    alteration: first-fit
+
+  # The Go programs are a part of the image. Nothing publishes them on their own.
+  - path: .goreleaser.yaml
+    alteration: never
+
+  - path: Dockerfile
+    alteration: never
+
+  - path: .github/workflows/build-go.yml
+    alteration: never
+
+  - path: .github/workflows/tailor-vendor-hash.yml
+    alteration: never
