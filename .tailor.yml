@@ -16,7 +16,7 @@ mcp:
 repository:
   description: A NixOS-based immutable Steam console operating system for the AMD BC-250.
   homepage: ""
-  has_wiki: false
+  has_wiki: true
   has_discussions: false
   has_projects: false
   has_issues: true
