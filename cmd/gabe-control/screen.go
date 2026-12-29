@@ -1,0 +1,292 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"image/color"
+	"strings"
+
+	"github.com/guigui-gui/guigui"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/wimpysworld/gabe-station/internal/control"
+	"github.com/wimpysworld/gabe-station/internal/station"
+)
+
+func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebiten.Image) {
+	m := c.model
+	w, h := bounds.Bounds().Dx(), bounds.Bounds().Dy()
+	v := canvas{dst: dst, w: w, h: h, focus: m.Bounds(w, h)}
+	v.scale = float64(v.rect(0, 0, 1280, 720).Dx()) / 1280
+	dst.Fill(ground)
+	v.header(m)
+	v.navigation(m.Page)
+	v.label(m.Page.String(), 392, 166, 540, 38, 730, white, text.AlignStart)
+	if len(m.Actions) > 0 {
+		v.actions(m)
+	} else {
+		r := control.PanelBounds(w, h)
+		if v.focus == r {
+			v.box(r.Inset(-v.px(4)), 19, gold)
+		}
+		v.box(r, 16, panel)
+		switch {
+		case !m.Online && (m.Page != control.Diagnostics || m.Report == ""):
+			v.label("Waiting for the console service…", 808, 382, 768, 24, 540, soft, text.AlignCenter)
+		case m.Page == control.Diagnostics:
+			c.diagnostics(v)
+		case m.Page == control.Overview:
+			v.overview(m.Status)
+		case m.Page == control.Hardware:
+			v.label("No profiles or tests available.", 808, 382, 768, 24, 540, soft, text.AlignCenter)
+		}
+	}
+	v.activity(m)
+	if m.Confirm != nil {
+		v.confirm(*m.Confirm)
+	}
+	v.prompts(m)
+}
+
+// The updater reports one word followed by the release, where applicable.
+func updateStatus(update string) string {
+	state, version, _ := strings.Cut(update, " ")
+	switch state {
+	case "available", "current", "staged", "rejected", "unconfirmed":
+		return "Release " + version + " " + state
+	case "downloading":
+		return "Downloading release " + version
+	case "failed":
+		return "Update to release " + version + " failed"
+	case "offline":
+		return "Update server unreachable"
+	case "refused":
+		return "Update check refused"
+	}
+	return update
+}
+
+func (v canvas) header(m *control.Model) {
+	v.box(v.rect(0, 0, 1280, 112), 0, ink)
+	v.label("Gabe Station", 128, 56, 216, 30, 760, white, text.AlignStart)
+	v.box(v.rect(361, 40, 2, 32), 0, rule)
+	v.label("Control Centre", 392, 56, 400, 26, 550, soft, text.AlignStart)
+	status, fg := "Service connected", cyan
+	if !m.Online {
+		status, fg = "Connecting…", pink
+	}
+	v.label(status, 1224, 56, 320, 20, 580, fg, text.AlignEnd)
+}
+
+func (v canvas) navigation(current control.Page) {
+	for page := control.Overview; page <= control.Diagnostics; page++ {
+		r := control.MenuBounds(v.w, v.h, int(page))
+		fg := soft
+		y := 179 + int(page)*80
+		if page == current {
+			fg = v.button(r, raised)
+			v.line(306, y-7, 314, y+1, fg)
+			v.line(314, y-1, 306, y+7, fg)
+		}
+		v.icon(page, 86, y, fg)
+		v.label(page.String(), 120, y, 178, 24, 620, fg, text.AlignStart)
+	}
+}
+
+func (v canvas) overview(s station.Status) {
+	releases := [...]struct{ title, version string }{
+		{"Running now", s.Release},
+		{"Next start", s.Next},
+		{"Previous release", s.Previous},
+	}
+	for i, release := range releases {
+		x := 422 + i*276
+		v.label(release.title, x, 244, 232, 20, 530, soft, text.AlignStart)
+		v.label(cmp.Or(release.version, "None"), x, 295, 228, 38, 710, white, text.AlignStart)
+		if i > 0 {
+			v.box(v.rect(x-30, 236, 1, 80), 0, rule)
+		}
+	}
+	boot := "Confirmed"
+	if s.Trial {
+		boot = "On trial"
+	}
+	rows := [...]struct{ title, value string }{
+		{"Release status", boot},
+		{"Update status", cmp.Or(updateStatus(s.Update), "Not checked")},
+		{"Hardware profile", s.Profile},
+	}
+	for i, row := range rows {
+		y := 346 + i*70
+		v.box(v.rect(422, y, 772, 1), 0, rule)
+		v.label(row.title, 422, y+35, 320, 22, 500, soft, text.AlignStart)
+		v.label(row.value, 1194, y+35, 450, 23, 640, white, text.AlignEnd)
+	}
+}
+
+func (v canvas) actions(m *control.Model) {
+	var info string
+	switch m.Page {
+	case control.Updates:
+		info = updateStatus(m.Status.Update)
+	case control.Hardware:
+		if m.Status.Trial {
+			info = "Unavailable during a trial"
+		} else if m.Status.Profile != "" {
+			info = "Active profile: " + m.Status.Profile
+		}
+	case control.Recovery:
+		if m.Status.Previous != "" {
+			v.label("A rollback changes the next start. It does not restart the console.", 392, 336, 832, 21, 480, soft, text.AlignStart)
+			v.label("The updater will skip the rejected release.", 392, 369, 832, 21, 480, soft, text.AlignStart)
+		}
+	}
+	v.label(info, 1224, 166, 500, 22, 570, cyan, text.AlignEnd)
+	offset := m.ActionOffset()
+	for i, a := range m.Actions[offset:min(len(m.Actions), offset+4)] {
+		r := control.ActionBounds(v.w, v.h, i)
+		fg, sub := v.button(r, panel), soft
+		if r == v.focus {
+			sub = ink
+		} else if a.Disabled {
+			fg, sub = dim, dim
+		}
+		y := 247 + i*90
+		v.label(a.Label, 416, y-14, 636, 23, 680, fg, text.AlignStart)
+		v.label(a.Description, 416, y+15, 780, 19, 480, sub, text.AlignStart)
+		if a.Disabled {
+			v.label("Unavailable", 1200, y-14, 142, 18, 620, fg, text.AlignEnd)
+		}
+	}
+	if len(m.Actions) > 4 {
+		v.label(fmt.Sprintf("%d of %d", m.Focus+1, len(m.Actions)), 1224, 596, 168, 19, 600, soft, text.AlignEnd)
+	}
+}
+
+func (c *centre) diagnostics(v canvas) {
+	if c.model.Report == "" {
+		v.label("Console report", 422, 266, 752, 28, 680, white, text.AlignStart)
+		v.label("Read system details and logs from this console.", 422, 320, 752, 22, 480, soft, text.AlignStart)
+		v.label("The service removes private data. Check before sharing.", 422, 356, 752, 22, 480, soft, text.AlignStart)
+		return
+	}
+	end := min(c.scroll+visibleLines, len(c.lines))
+	v.label(fmt.Sprintf("Lines %d to %d of %d", c.scroll+1, end, len(c.lines)), 1224, 166, 500, 20, 520, soft, text.AlignEnd)
+	f := &text.GoTextFace{Source: c.mono, Size: 20 * v.scale}
+	p := v.rect(416, 226, 0, 0).Min
+	var op text.DrawOptions
+	op.GeoM.Translate(float64(p.X), float64(p.Y))
+	op.LineSpacing = 26 * v.scale
+	op.ColorScale.ScaleWithColor(white)
+	text.Draw(v.dst, strings.Join(c.lines[c.scroll:end], "\n"), f, &op)
+}
+
+func (v canvas) activity(m *control.Model) {
+	width := 832
+	if len(m.Actions) > 4 {
+		width -= 172
+	}
+	j := m.Status.Job
+	y := 595
+	if m.Err != nil {
+		if !m.Online || j == nil {
+			v.label(m.Err.Error(), 392, y, width, 21, 600, pink, text.AlignStart)
+			return
+		}
+		v.label("Request failed: "+m.Err.Error(), 392, 578, width, 21, 600, pink, text.AlignStart)
+		y = 606
+	}
+	fg := cyan
+	var message string
+	switch {
+	case m.Busy:
+		message = "Waiting for the console…"
+	case j != nil:
+		name := strings.TrimSpace(j.Operation + " " + j.Argument)
+		switch j.State {
+		case station.Running:
+			message = "In progress: " + name
+			if j.Progress >= 0 {
+				message += fmt.Sprintf("   %d%%", j.Progress)
+				v.box(v.rect(392, y+23, 640, 6), 3, rule)
+				if j.Progress > 0 {
+					v.box(v.rect(392, y+23, 640*j.Progress/100, 6), 3, cyan)
+				}
+			}
+		case station.Done:
+			message = "Completed: " + name
+		case station.Failed:
+			message, fg = "Failed: "+name, pink
+		}
+		if j.Result != "" && j.Result != j.State && j.Result != j.Argument {
+			message += "   ·   " + j.Result
+		}
+	}
+	v.label(message, 392, y, width, 21, 600, fg, text.AlignStart)
+}
+
+func (v canvas) confirm(a control.Action) {
+	v.box(v.rect(0, 112, 1280, 530), 0, color.RGBA{4, 3, 14, 212})
+	v.box(v.rect(256, 200, 768, 320), 22, panel)
+	v.label(a.Label+"?", 296, 258, 688, 32, 710, white, text.AlignStart)
+	v.label(a.Description, 296, 320, 688, 22, 490, soft, text.AlignStart)
+	if a.Method == "Rollback" {
+		v.label("The updater will skip the rejected release.", 296, 354, 688, 22, 490, soft, text.AlignStart)
+	}
+	cancel := v.button(control.ConfirmBounds(v.w, v.h, false), raised)
+	accept := v.button(control.ConfirmBounds(v.w, v.h, true), raised)
+	v.label("Cancel", 460, 446, 288, 24, 670, cancel, text.AlignCenter)
+	v.label("Confirm", 820, 446, 288, 24, 670, accept, text.AlignCenter)
+}
+
+func (v canvas) prompts(m *control.Model) {
+	v.box(v.rect(0, 642, 1280, 78), 0, ink)
+	move, selectLabel, back := "Navigate", "Select", "Back"
+	switch {
+	case m.Confirm != nil:
+		move, back = "Choose", "Cancel"
+	case m.Menu:
+		selectLabel, back = "Open", "Exit"
+	case m.Page == control.Diagnostics:
+		move, selectLabel = "Scroll", "Refresh"
+	case len(m.Actions) == 0:
+		move, selectLabel = "", ""
+	default:
+		if len(m.Actions) == 1 {
+			move = ""
+		}
+		if m.Actions[m.Focus].Disabled || m.Busy {
+			selectLabel = ""
+		}
+	}
+	if !m.Connected {
+		v.label("No controller connected", 52, 681, 460, 20, 500, soft, text.AlignStart)
+	}
+	x := 1224
+	for _, p := range []struct{ key, pad, label string }{
+		{"Esc", "B", back}, {"Enter", "A", selectLabel}, {"Arrows", "D-pad", move},
+	} {
+		if p.label == "" {
+			continue
+		}
+		v.label(p.label, x, 681, 156, 21, 580, white, text.AlignEnd)
+		x -= int(text.AdvanceAt(p.label, len(p.label), v.face(21, 580))/v.scale) + 14
+		key := p.key
+		if m.Connected {
+			key = p.pad
+		}
+		width := int(text.AdvanceAt(key, len(key), v.face(19, 680))/v.scale) + 24
+		fg := white
+		if m.Connected && len(key) == 1 {
+			width, fg = 36, ink
+			p := v.rect(x-18, 681, 0, 0).Min
+			vector.FillCircle(v.dst, float32(p.X), float32(p.Y), float32(v.px(18)), white, true)
+		} else {
+			v.box(v.rect(x-width, 663, width, 36), 9, raised)
+		}
+		v.label(key, x-width/2, 681, width, 19, 680, fg, text.AlignCenter)
+		x -= width + 36
+	}
+}

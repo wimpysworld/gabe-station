@@ -12,7 +12,8 @@ buildGoModule {
       ../../internal
     ];
   };
-  vendorHash = "sha256-4H8SQwP+CFCn+qTMIf5lyiPy0fC0uqH7MfOv2D0rvXU=";
+  vendorHash = "sha256-zwgwlT8zuK9cMq8bZDuWsRZ5edEfKjUD4fCTouNqH5E=";
+  excludedPackages = [ "cmd/gabe-control" ];
   env.CGO_ENABLED = 0;
   postInstall = ''
     install -Dm0644 ${./dbus.conf} $out/share/dbus-1/system.d/world.wimpys.GabeStation1.conf

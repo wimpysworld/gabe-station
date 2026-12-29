@@ -1,6 +1,6 @@
 # Operations service
 
-`gabe-stationd` runs the updates and the hardware operations of the console. `gabectl` and the interface are clients of the same D-Bus interface, `world.wimpys.GabeStation1`. D-Bus starts the service at the first request.
+`gabe-stationd` runs the updates and the hardware operations of the console. `gabectl` and the Control Centre (`gabe-control`) use the same D-Bus interface, `world.wimpys.GabeStation1`. D-Bus starts the service at the first request.
 
 `tests/service.nix` is the evidence. It runs two clients, an unauthorised user, a restart of the service, a rollback and a start without a network in QEMU.
 

@@ -64,7 +64,7 @@ You cannot play on it yet, but you can start the system in a virtual machine wit
 
 | Document | Content |
 | --- | --- |
-| [Development](docs/development.md) | Build the image, run the checks, and the layout of the disk |
+| [Development](docs/development.md) | Build the image or the standalone Control Centre (`gabe-control`), run the checks and inspect the disk layout |
 | [Gaming Mode session](docs/gaming-mode.md) | How the console starts Steam, and what happens when Steam fails |
 | [Operations service](docs/service.md) | `gabe-stationd`, its D-Bus interface, and who can use it |
 | [Updates](docs/updates.md) | The trust rules, the order of the writes, and the trial of a new release |
