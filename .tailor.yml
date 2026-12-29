@@ -14,7 +14,7 @@ mcp:
   playwright: false
 
 repository:
-  description: A NixOS-based immutable Steam console operating system for the AMD BC-250.
+  description: Turn an AMD BC-250 into a Steam console, with signed updates that roll back when they fail.
   homepage: ""
   has_wiki: true
   has_discussions: false
@@ -175,17 +175,23 @@ pages:
 
 # Social assets are opt-in. Omission or enabled: false leaves social assets unmanaged.
 social:
-  enabled: false
+  enabled: true
   theme: dark
+  accent: "#FFB938"
+  background: "#1B1638"
+  platforms: "Steam · NixOS · AMD BC-250"
   og:
     output: pages/og.png
     include_preview: false
   readme:
     header: true
-    preferred_links: []
+    preferred_links:
+      - bluesky
+      - mastodon
+      - linkedin
     community: auto
     packages: []
-    demo: true
+    demo: false
     stats: true
     star_history:
       enabled: true
