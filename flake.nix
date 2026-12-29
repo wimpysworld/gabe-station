@@ -68,6 +68,7 @@
           };
         in
         {
+          gabe-control = self.packages.x86_64-linux.gabe-control;
           health = import ./tests/health.nix testLib;
           installer = import ./tests/installer.nix testLib;
           pairing = import ./tests/pairing.nix testLib;

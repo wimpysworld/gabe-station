@@ -22,6 +22,14 @@ nix build .#nixosConfigurations.vm.config.system.build.image
 
 The `bc250` image contains Steam, which has an unfree licence. The first build compiles the session packages, because no binary cache has them.
 
+Build the full-screen Control Centre separately from the image:
+
+```sh
+nix build .#gabe-control
+```
+
+Run `./result/bin/gabe-control` in a graphical session with X11 or XWayland. The Control Centre needs [`gabe-stationd`](service.md) on the system bus to read the console status and run operations.
+
 ## Run the virtual machine
 
 ```sh
