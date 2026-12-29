@@ -1,4 +1,8 @@
-# Gabe Station
+<h1 align="center">
+  <img src="pages/icon.svg" width="256" height="256" alt="">
+  <br>
+  Gabe Station
+</h1>
 
 Gabe Station is a NixOS-based immutable Steam console operating system for the AMD BC-250. NixOS builds the image, and the running console has no Nix tools.
 
