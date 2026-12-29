@@ -14,4 +14,4 @@ Gabe Station turns an AMD BC-250 board into a Steam console. It starts Steam dir
 
 ## Develop
 
-The [README](https://github.com/wimpysworld/gabe-station#readme) explains how to build and test Gabe Station. Report a fault in [Issues](https://github.com/wimpysworld/gabe-station/issues).
+[Development](https://github.com/wimpysworld/gabe-station/blob/main/docs/development.md) explains how to build and test Gabe Station. Report a fault in [Issues](https://github.com/wimpysworld/gabe-station/issues).
