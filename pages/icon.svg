@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="gabe-station-title">
+  <title id="gabe-station-title">Gabe Station: an upright G with an S that passes behind it on the floor</title>
+  <defs><linearGradient id="gabe-station-floor" x1="-76" y1="0" x2="76" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FF4F8B"/><stop offset="0.3816" stop-color="#FF4F8B"/><stop offset="0.3816" stop-color="#8B5CF6"/><stop offset="0.6184" stop-color="#8B5CF6"/><stop offset="0.6184" stop-color="#38D6F5"/><stop offset="1" stop-color="#38D6F5"/></linearGradient></defs>
+  <rect id="badge" x="8" y="8" width="240" height="240" rx="56" fill="#1B1638" stroke="#3A3170" stroke-width="6"/>
+  <path id="s" d="M42 -45H-31A22.5 22.5 0 0 0 -31 0H31A22.5 22.5 0 0 1 31 45H-24.5" transform="matrix(1 -0.35 1 0.35 128 177.75)" fill="none" stroke="url(#gabe-station-floor)" stroke-width="27"/>
+  <path id="g" d="M68 0H35.36A35.36 35.36 0 0 0 0 35.36V118.64A35.36 35.36 0 0 0 35.36 154H68V61.6H40.8V100.1A6.1 6.1 0 0 1 28.6 100.1V44.6A6.1 6.1 0 0 1 34.7 38.5H68Z" transform="matrix(1 0.35 0 1 94.0 29)" fill="#FFB938"/>
+</svg>
