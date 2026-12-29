@@ -10,6 +10,10 @@ Jovian packages the session scripts, the Gamescope and the `steamos-manager` tha
 2. The script starts Gamescope and then the Steam client. The console has no desktop.
 3. On the first start, the client unpacks itself from the copy in the release, and asks for the language, the network and the account. Steam keeps this in `/home`, so later starts skip it.
 
+Before each client start, `steam-launcher` runs [gabe-shortcut](../pkgs/gabe-shortcut) as `player`. It adds a non-Steam shortcut for `/run/current-system/sw/bin/gabe-control` to each existing account. Steam creates the account directory at first sign-in, so a new account gets the shortcut on the next client start.
+
+The helper skips registration while Steam or `steamwebhelper` runs. It preserves existing shortcuts and custom artwork. It skips a locked or malformed `shortcuts.vdf`, or one it cannot read and write back byte for byte. A failure in one account does not block the next account or stop Steam from starting.
+
 A client that stops, for example when the player signs out, starts again by itself. The session script counts the starts. Five starts of the client or of the compositor in 15 minutes are the limit, and the maintenance screen then opens.
 
 | Maintenance control | Effect |
@@ -17,12 +21,15 @@ A client that stops, for example when the player signs out, starts again by itse
 | Power button | Turns the console off. The next start tries Steam again |
 | Enter, on a keyboard | Tries Steam again |
 | N, on a keyboard | Opens the network settings |
+| <kbd>C</kbd>, on a keyboard | Starts `gamescope -- /run/current-system/sw/bin/gabe-control` without Steam. Closing the Control Centre returns to maintenance |
 
 After the third short run, Valve's own script unpacks the client again and keeps the old `~/.steam` as `~/dot-steam.bak.<time>`. Games and saves stay in place.
 
 The `session` probe passes when the interface of Steam (`steamwebhelper`) has run for 10 seconds, and the health checks need it to stay for 30 more. The maintenance screen has no such process, so a release that cannot start Steam is never confirmed. A client that downloads its own update for longer than three minutes during a trial also fails the attempt.
 
-`tests/session.nix` breaks each part in QEMU, with a substitute client and compositor in place of the real ones.
+`tests/session.nix` uses a substitute client and compositor in QEMU. It checks the shortcut after a client restart. From maintenance, the test checks that Gamescope gets the launch command as `player` and that the trial release stays unconfirmed. The substitute compositor opens no window.
+
+On the development host, the Control Centre ran under Jovian's headless Gamescope without Steam. In QEMU, it ran in Jovian's `steam.run` container with Xvfb. Neither check launched it from the Steam library.
 
 The `bc250` system also ran once by hand in QEMU, with the real Steam client and Gamescope (`--backend headless`), on a new disk and without an account:
 
@@ -104,5 +111,6 @@ A substitute client cannot answer these questions. They need a BC-250 or another
 - Does Gamescope start on the board without `--backend headless`, and do games use its Vulkan layer in 32-bit and 64-bit form?
 - Does the power menu still show "Switch to Desktop", and does it have no effect?
 - Does Steam Settings show the update, its progress and its failure to a player who has signed in?
+- After first sign-in and a client restart, does **Gabe Station Control Centre** appear once under **Non-Steam** with its artwork? Launch it, check that it receives controller input, then press <kbd>B</kbd> at its main menu and check that focus returns to Steam.
 - Can the player set up Wi-Fi in the first start, when there is no network?
 - Do controller pairing, sound over HDMI, variable refresh rate and HDR work?

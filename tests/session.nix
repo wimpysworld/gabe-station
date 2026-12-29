@@ -27,8 +27,11 @@ let
       systemd-inhibit --list | grep -q "handle-power-key.*block" || fail "Steam does not own the power button"
       compositor="$(pgrep --exact gamescope)"
       old="$(pgrep --exact steamwebhelper)"
+      account=/home/player/.local/share/Steam/userdata/123/config
+      runuser -u player -- mkdir -p "$account"
       restart_client
       while [ "$(pgrep --exact steamwebhelper)" = "$old" ] || ! ready; do sleep 0.5; done
+      grep -aqF /run/current-system/sw/bin/gabe-control "$account/shortcuts.vdf" || fail "the shortcut is missing"
       [ "$(pgrep --exact gamescope)" = "$compositor" ] || fail "the whole session started again"
       ! maintenance || fail "one exit opened the maintenance screen"
     }
@@ -44,8 +47,13 @@ let
     # Release 2 is on trial. The checks would confirm a ready session within 40 seconds.
     trial_crash() {
       wait_for maintenance
+      echo "maintenance: the client stopped"
+      wait_for pgrep --uid player --full --exact '.*/gamescope -- /run/current-system/sw/bin/gabe-control'
       sleep 45
-      maintenance || fail "the maintenance screen closed"
+      ! ready || fail "recovery started Steam"
+      ! maintenance || fail "the Control Centre closed early"
+      echo "maintenance: the Control Centre is open"
+      wait_for maintenance
       [ "$(systemctl is-active gabe-station-health || true)" = activating ] || fail "the checks ended"
       echo "maintenance: release 2 is not confirmed"
     }
@@ -100,7 +108,8 @@ run {
       completed before-trial
       install_two trial
       mren -i "$(esp trial)" ::/EFI/Linux/gabe-station_2.efi gabe-station_2+3-0.efi
-      start trial trial-crash trial_crash
+      monitor trial "the Control Centre is open" "sendkey esc" &
+      play trial trial-crash trial_crash "the client stopped" "sendkey c"
       completed trial-crash
       refuse trial-crash "is confirmed"
       expect trial-crash "maintenance: release 2 is not confirmed"

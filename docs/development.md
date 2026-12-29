@@ -30,6 +30,8 @@ nix build .#gabe-control
 
 Run `./result/bin/gabe-control` in a graphical session with X11 or XWayland. The Control Centre needs [`gabe-stationd`](service.md) on the system bus to read the console status and run operations.
 
+The image includes the Control Centre. See [Gaming Mode](gaming-mode.md) for the Steam shortcut, the maintenance screen and the checks that need a signed-in client.
+
 ## Run the virtual machine
 
 ```sh

@@ -30,7 +30,8 @@ Gabe Station turns an AMD BC-250, a former mining board with Zen 2 processor cor
 - **Automatic way back:** a new release has three attempts to start and pass its checks. If all three fail, the previous release starts again.
 - **Signed updates:** the console installs only a release that has a signature from a trusted key.
 - **Your games stay:** updates, rollbacks and repairs keep your games, saves and settings.
-- **Control from Steam or a shell:** update from the settings of Steam, or use `gabectl` for updates, rollbacks and fault reports.
+- **Control Centre:** open it from your Steam library or press <kbd>C</kbd> on the maintenance screen if Steam cannot start.
+- **Updates and diagnostics:** update from Steam Settings, or use `gabectl` for updates, rollbacks and fault reports.
 - **Built from source with NixOS:** one flake describes the whole image, and tests start it in a virtual machine for each change.
 
 No update feed exists yet, so updates are turned off in the images that you can build.

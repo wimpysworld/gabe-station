@@ -24,6 +24,7 @@ let
     runtimeInputs = scriptPackages ++ [
       attempt
       config.networking.networkmanager.package
+      pkgs.jovianPackages.gamescope
       pkgs.jovianPackages.gamescope-session
       pkgs.ncurses
     ];
@@ -90,6 +91,8 @@ in
   services.orca.enable = false;
   services.speechd.enable = false;
 
+  environment.systemPackages = [ (import ../../nix/package.nix { inherit pkgs; }) ];
+
   # The same memory limits as Jovian, without its limits for swap. The console has no swap.
   services.earlyoom.extraArgs = [
     "-M"
@@ -138,7 +141,10 @@ in
     steam-launcher = {
       overrideStrategy = "asDropin";
       environment.PATH = lib.mkForce null;
-      serviceConfig.ExecStartPre = "${lib.getExe attempt} client";
+      serviceConfig.ExecStartPre = [
+        "${lib.getExe attempt} client"
+        "-${lib.getExe (pkgs.callPackage ../../pkgs/gabe-shortcut { })}"
+      ];
     };
   };
 

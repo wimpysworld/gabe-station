@@ -28,6 +28,12 @@
           '';
           compositor = final.writeShellScriptBin "gamescope" ''
             ! grep -qs compositor ${fault} || exit 1
+            # Standalone Gamescope waits for the application to exit, without starting Steam.
+            if [ "$1" = -- ]; then
+              [ -x "$2" ] || exit 1
+              read -rsn 1
+              exit
+            fi
             while [ "$1" != -R ]; do shift; done
             echo ":1 gamescope-0" > "$2"
             while true; do sleep 1; done
