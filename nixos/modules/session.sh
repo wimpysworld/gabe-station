@@ -10,13 +10,17 @@ Gabe Station could not start Steam.
 Your games and saves are safe. Check that the console is online, then try again.
 
   Without a keyboard: press the power button to turn the console off, then turn it on again.
-  With a keyboard:    press Enter to try again, or N to set up the network.
+  With a keyboard:    press Enter to try again, N to set up the network,
+                      or C to open the Control Centre.
 
 EOF
     read -rsn 1 key
     clear
-    [ "$key" = n ] || [ "$key" = N ] || return 0
-    nmtui || true
+    case "$key" in
+      c|C) PATH="/run/wrappers/bin:$PATH" gamescope -- /run/current-system/sw/bin/gabe-control || true ;;
+      n|N) nmtui || true ;;
+      *) return 0 ;;
+    esac
   done
 }
 
