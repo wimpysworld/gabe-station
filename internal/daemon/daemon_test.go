@@ -82,11 +82,12 @@ func TestRacingRequestsStartOneOperation(t *testing.T) {
 	busy := 0
 	for range 2 * each {
 		a := <-answers
-		if errors.Is(a.err, errBusy) {
+		switch {
+		case errors.Is(a.err, errBusy):
 			busy++
-		} else if a.err != nil {
+		case a.err != nil:
 			t.Fatal(a.err)
-		} else {
+		default:
 			winner[a.name+" "+a.id] = a.id
 		}
 	}
