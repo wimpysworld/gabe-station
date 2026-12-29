@@ -30,25 +30,11 @@ nix run .#vm
 
 Press `Ctrl-A`, then `X` to stop it. The `.vm` directory keeps the disk, the firmware state and the serial log of the last boot. Delete it to start again from a new image.
 
-## Install from USB
+## Use
+
+The [wiki](https://github.com/wimpysworld/gabe-station/wiki) has the guides for players: [install and repair](https://github.com/wimpysworld/gabe-station/wiki/Install-and-repair), [Gaming Mode](https://github.com/wimpysworld/gabe-station/wiki/Gaming-Mode), [updates and recovery](https://github.com/wimpysworld/gabe-station/wiki/Updates-and-recovery), and [control with `gabectl`](https://github.com/wimpysworld/gabe-station/wiki/Control-with-gabectl). Its pages are in `wiki/`, and a merge to `main` publishes them.
 
 The installer has run only in QEMU. Do not use it on a real disk yet.
-
-Build the media for the board, and write it to a USB drive. `dd` erases the drive that you name:
-
-```sh
-nix build .#nixosConfigurations.bc250-installer.config.system.build.image
-zstd --decompress --stdout result/*.raw.zst | sudo dd of=/dev/<usb drive> bs=4M conv=fsync status=progress
-```
-
-Start the computer from the USB drive. The media checks its copy of the release before it offers a disk, and never lists itself. Each disk shows its model, capacity and serial number.
-
-| Choice | Effect on the disk that you confirm |
-| --- | --- |
-| Install | Erases the whole disk |
-| Repair | Replaces the boot files and both system slots with the release on the media, and keeps the storage partition |
-
-Use the repair when neither system slot starts. `vm-installer` is the same media for the virtual machine host.
 
 ## Hosts
 
@@ -88,50 +74,15 @@ The first boot expands the storage partition to fill the disk. The console keeps
 
 `/storage/system/format` records the version of this layout. A release that needs a different version stops before the session starts, and leaves the data unchanged. The boot also stops if the storage partition is missing.
 
-## Control
+## Design
 
-`gabectl` controls the console from a shell. [docs/service.md](docs/service.md) explains the service behind it, and who can use it.
-
-| Command | Effect |
+| Document | Content |
 | --- | --- |
-| `gabectl status` | Shows the releases, the profile, the tests and the newest job |
-| `gabectl check` | Looks for a newer release |
-| `gabectl stage` | Installs it in the free slot. The console never restarts by itself |
-| `gabectl restart <release>` | Restarts into the release that the status shows as next |
-| `gabectl rollback` | Starts the previous release at the next restart |
-| `gabectl profile <name>` | Selects a hardware profile |
-| `gabectl test <name>` | Runs a hardware test |
-| `gabectl diagnostics` | Prints a report without private data |
+| [docs/gaming-mode.md](docs/gaming-mode.md) | The Steam session, and the results that Steam Settings gets for an update |
+| [docs/service.md](docs/service.md) | `gabe-stationd`, its D-Bus interface, and who can use it |
+| [docs/updates.md](docs/updates.md) | The trust rules, the order of the writes, and the trial of a new release |
 
-## Updates
-
-`gabeStation.update` stages a signed release in the free slot. No host enables it yet, because no release feed exists. [docs/updates.md](docs/updates.md) explains the trust rules and the order of the writes.
-
-Steam Settings uses the same updater. [docs/gaming-mode.md](docs/gaming-mode.md#updates-from-steam-settings) has the results that Steam gets.
-
-`gabectl status` shows the last result:
-
-| Result | Meaning |
-| --- | --- |
-| `offline` | The feed did not answer |
-| `refused` | The feed has no valid signature from a trusted key, or cannot be read |
-| `current <version>` | There is nothing newer |
-| `available <version>` | A newer release exists |
-| `downloading <version>` | The release is on its way to the free slot |
-| `staged <version>` | The release starts at the next restart |
-| `rejected <version>` | The newest release failed three starts, or you returned to the previous one. Only a newer release replaces it |
-| `unconfirmed <version>` | The running release is still on trial, so nothing was installed. Another request tries again |
-| `failed <version>` | The release was not installed. Another request tries again |
-
-### Trials and recovery
-
-A new release has three attempts to start. The console confirms it when the checks of the store, storage, hardware profile, graphics and session have all passed for 30 seconds. The checks repeat until they all pass. The console restarts by itself if one then fails during the 30 seconds, or if the release is not confirmed within three minutes. After the third failure, it starts the previous release.
-
-Nothing restarts a console that hangs completely. Wait five minutes, so that the checks have time to finish. If the screen is still black or frozen, hold the power button until the console turns off, then turn it on again. Each such start uses one attempt, so the fourth start is the previous release.
-
-To choose a release yourself, connect a keyboard and hold the space bar while the console starts. The menu lists the current and the previous release. Each has a second entry with `(Safe)` in its name, which starts without any experimental hardware settings.
-
-A feed is one directory with the files from `config.system.build.release`, their `SHA256SUMS`, and its signature `SHA256SUMS.gpg`.
+No host enables updates yet, because no release feed exists.
 
 ## Develop
 

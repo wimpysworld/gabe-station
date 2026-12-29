@@ -50,4 +50,4 @@ nix build .#checks.x86_64-linux.update --print-build-logs
 
 - End the commit message and the pull request description with `Refs: [WW-<number>](https://linear.app/wimpress/issue/WW-<number>)` when a Linear issue exists.
 - Say where a result comes from: a check with substitutes, the real client in QEMU, or a board. Never claim that something works on a BC-250 until it has run on one.
-- Update the README and the document in `docs/` in the same pull request when a change makes them wrong.
+- Update the README, `docs/` and `wiki/` in the same pull request when a change makes them wrong. `wiki/` is for players, and `docs/` is for developers. Never edit the wiki on GitHub, because the workflow then stops publishing.
