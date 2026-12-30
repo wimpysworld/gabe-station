@@ -59,6 +59,30 @@ type Cooling struct {
 	Reason       string `json:"reason"`
 }
 
+// Qualification reports the VM trial without the identifiers in its journal.
+type Qualification struct {
+	Phase     string `json:"phase"`
+	Candidate string `json:"candidate"`
+	LastPass  string `json:"lastPass"`
+	Attempts  int    `json:"attempts"`
+	Reason    string `json:"reason"`
+}
+
+// Busy reports whether a change or a planned restart excludes other operations.
+func (q Qualification) Busy() bool {
+	return q.Phase == "pending" || q.Phase == "running" || q.Phase == "applying"
+}
+
+// Profile reports the selection, not the result of the last qualification.
+func (q Qualification) Profile() string {
+	switch q.Phase {
+	case "selected", "passed", "running":
+		return q.Candidate
+	default:
+		return "safe"
+	}
+}
+
 // Status is what the console knows without a network.
 type Status struct {
 	// Release runs now, Next starts after a restart, and Previous is the target of a rollback.
@@ -68,12 +92,13 @@ type Status struct {
 	// Trial is true until the health checks confirm the running release.
 	Trial bool `json:"trial"`
 	// Update is the last result of the updater, such as "staged 2".
-	Update   string            `json:"update,omitempty"`
-	Profile  string            `json:"profile"`
-	Profiles map[string]string `json:"profiles"`
-	Tests    map[string]string `json:"tests"`
-	Cooling  *Cooling          `json:"cooling,omitempty"`
-	Job      *Job              `json:"job,omitempty"`
+	Update        string            `json:"update,omitempty"`
+	Profile       string            `json:"profile"`
+	Profiles      map[string]string `json:"profiles"`
+	Tests         map[string]string `json:"tests"`
+	Cooling       *Cooling          `json:"cooling,omitempty"`
+	Qualification *Qualification    `json:"qualification,omitempty"`
+	Job           *Job              `json:"job,omitempty"`
 }
 
 // Client calls the service.

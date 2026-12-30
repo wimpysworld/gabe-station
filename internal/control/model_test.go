@@ -23,8 +23,11 @@ func (s *fakeService) Status() (station.Status, error) {
 	return s.status, nil
 }
 
-func (s *fakeService) Call(method string, _ ...string) (string, error) {
+func (s *fakeService) Call(method string, args ...string) (string, error) {
 	s.calls++
+	if method == "Qualify" && len(args) == 1 && args[0] == "confirm" {
+		s.status.Qualification = &station.Qualification{Phase: "pending"}
+	}
 	if method == "Stage" {
 		s.status.Job = &station.Job{ID: "42", Operation: "stage", State: station.Running, Progress: -1}
 		return s.status.Job.ID, nil
@@ -166,6 +169,34 @@ func TestRestartNeedsConsentForCurrentRelease(t *testing.T) {
 		poll()
 		if m.Status.Next != "3" || s.calls != 0 {
 			t.Fatalf("after release change: next %q, requests %v", m.Status.Next, s.calls)
+		}
+	})
+}
+
+func TestQualificationNeedsConsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &fakeService{status: station.Status{
+			Release: "1", Next: "1", Qualification: &station.Qualification{Phase: "idle"},
+		}}
+		m, poll := start(s)
+		for _, button := range []Button{Down, Down, Down, Select, Select} {
+			m.Input(button)
+		}
+		if m.Confirm == nil || m.Accept {
+			t.Fatal("qualification did not offer cancellation first")
+		}
+		m.Input(Select)
+		poll()
+		if m.Confirm != nil || s.calls != 0 {
+			t.Fatalf("cancellation left prompt %+v and requests %v", m.Confirm, s.calls)
+		}
+		m.Input(Select)
+		m.Input(Right)
+		m.Input(Select)
+		poll()
+		poll()
+		if m.Status.Qualification.Phase != "pending" || s.calls != 1 {
+			t.Fatalf("after consent: qualification %+v and requests %v", m.Status.Qualification, s.calls)
 		}
 	})
 }

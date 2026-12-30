@@ -3,9 +3,12 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,6 +51,204 @@ func TestSensorLabelsStayOutOfDiagnostics(t *testing.T) {
 	report, err := json.Marshal(c)
 	if err != nil || strings.Contains(string(report), "private") {
 		t.Fatalf("unsafe diagnostic: %s, %v", report, err)
+	}
+}
+
+const nextBoot = "8acc029e-7a5e-4344-be70-10b64c5a1305"
+
+func newJournal(t *testing.T) Journal {
+	return Journal{
+		path:   filepath.Join(t.TempDir(), "selected"),
+		owner:  os.Geteuid(),
+		launch: "d514447e-4b4d-4b34-801f-ce889e4590ae",
+		boot:   "d0614411-0c34-4461-af82-c5ac59c6288d",
+		identity: vmIdentity{
+			Board:    "3dbc6342-f0a7-433b-aa5b-263e3627b882",
+			Firmware: "P3.00", Driver: "vm-1", Test: "load-1",
+		},
+	}
+}
+
+func TestInvalidRecordsCannotStartExperiments(t *testing.T) {
+	j := newJournal(t)
+	if err := j.Start(); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(filepath.Dir(j.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	data, err := root.ReadFile("selected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.boot = nextBoot
+	for _, change := range []struct{ from, to string }{
+		{string(data), "balanced\n"},
+		{"{", `{"phase":"pending",`},
+		{`"consent":true`, `"consent":false`},
+		{`"version":1`, `"version":2`},
+		{"balanced", "../balanced"},
+		{"safe", "unknown"},
+		{"pending", "running"},
+		{"pending", strings.Repeat("x", 1025)},
+		{`"attempts":0`, `"attempts":2`},
+	} {
+		damaged := strings.Replace(string(data), change.from, change.to, 1)
+		if err := root.WriteFile("selected", []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := j.Boot(); err != nil || name != safeProfile || j.Status().Reason != "invalid record" {
+			t.Fatalf("replacing %q: %s, %v, %+v", change.from, name, err, j.Status())
+		}
+	}
+}
+
+func TestJournalRequiresPrivateFileAndOwner(t *testing.T) {
+	j := newJournal(t)
+	if err := j.Start(); err != nil {
+		t.Fatal(err)
+	}
+	j.owner++
+	if j.Status().Busy() {
+		t.Fatal("accepted another user's consent")
+	}
+	j.owner--
+	if err := os.Chmod(j.path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if j.Status().Busy() {
+		t.Fatal("accepted a shared journal")
+	}
+}
+
+func TestMovedOrInterruptedTrialCannotResume(t *testing.T) {
+	for _, fault := range []string{"board", "firmware", "driver", "test", "launch", "same boot", "cooling", "power cut"} {
+		t.Run(fault, func(t *testing.T) {
+			j := newJournal(t)
+			if err := j.Start(); err != nil {
+				t.Fatal(err)
+			}
+			original := j
+			j.boot = nextBoot
+			attempts := 0
+			switch fault {
+			case "board":
+				j.identity.Board = "0db9aa00-264e-4798-8b4b-881d82ec7700"
+			case "firmware":
+				j.identity.Firmware = "unknown"
+			case "driver":
+				j.identity.Driver = "vm-2"
+			case "test":
+				j.identity.Test = "load-2"
+			case "launch":
+				j.launch = "81d0e49a-1b53-4463-be6e-1970230c8947"
+			case "same boot":
+				j.boot = original.boot
+			case "cooling":
+				j.coolingFault = true
+			case "power cut":
+				if name, err := j.Boot(); err != nil || name != "balanced" {
+					t.Fatalf("planned boot: %s, %v", name, err)
+				}
+				attempts = 1
+				j.boot = original.boot
+				if j.Passed() == nil {
+					t.Fatal("a different boot could promote an interrupted trial")
+				}
+			}
+			original.boot = nextBoot
+			for _, current := range []Journal{j, original} {
+				name, err := current.Boot()
+				q := current.Status()
+				if err != nil || name != safeProfile || q.Phase != "failed" || q.Attempts != attempts {
+					t.Fatalf("recovery: %s, %v, %+v", name, err, q)
+				}
+			}
+		})
+	}
+}
+
+func TestFailedJournalWriteRevokesReboot(t *testing.T) {
+	// Run without the parent test log, which also needs to write during Boot.
+	if os.Getenv("GABE_TEST_LIMIT_WRITES") != "1" {
+		cmd := exec.CommandContext(t.Context(), "/proc/self/exe", "-test.run=^TestFailedJournalWriteRevokesReboot$")
+		cmd.Env = append(os.Environ(), "GABE_TEST_LIMIT_WRITES=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("journal subprocess: %v\n%s", err, out)
+		}
+		return
+	}
+
+	j := newJournal(t)
+	refused := newJournal(t)
+	for _, current := range []Journal{j, refused} {
+		if err := current.Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j.boot = nextBoot
+
+	// Limit writes during the transitions. The process can still unlink the old record.
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Max: limit.Max}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := j.Boot()
+	resetErr := refused.Reset("restart failed")
+	if restoreErr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if !errors.Is(err, syscall.EFBIG) || !errors.Is(resetErr, syscall.EFBIG) || name != safeProfile {
+		t.Fatalf("failed write: boot %s, %v, reset %v", name, err, resetErr)
+	}
+	for _, current := range []Journal{j, refused} {
+		current.boot = "a86ffa7e-dbbe-4e9e-b3a6-458e778f6a4a"
+		if name, err := current.Boot(); err != nil || name != safeProfile {
+			t.Fatalf("retried after a failed commit: %s, %v", name, err)
+		}
+	}
+}
+
+func TestOnlySuccessfulTrialChangesLastPass(t *testing.T) {
+	j := newJournal(t)
+	if err := j.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(j.Select("balanced"), errBusy) || j.Passed() == nil {
+		t.Fatal("pending trial could be overwritten or promoted")
+	}
+	j.boot = nextBoot
+	if name, err := j.Boot(); err != nil || name != "balanced" {
+		t.Fatalf("planned boot: %s, %v", name, err)
+	}
+	if err := j.Applied(); err != nil || j.Status().LastPass != safeProfile || !j.Status().Busy() {
+		t.Fatalf("before load: %v, %+v", err, j.Status())
+	}
+	if err := j.Passed(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.Boot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Applied(); err != nil || j.Status().Phase != "passed" {
+		t.Fatalf("lost result on replay: %v, %+v", err, j.Status())
+	}
+	if err := j.Select("balanced"); err != nil || j.Passed() == nil {
+		t.Fatalf("manual selection granted a pass: %v", err)
+	}
+	if err := j.Applied(); err != nil || j.Status().Phase != "selected" {
+		t.Fatalf("manual selection: %v, %+v", err, j.Status())
+	}
+	if name, err := j.Boot(); err != nil || name != "balanced" {
+		t.Fatalf("replay: %s, %v", name, err)
+	}
+	if name, err := j.Boot(); err != nil || name != safeProfile || j.Status().LastPass != "balanced" {
+		t.Fatalf("interrupted replay: %s, %v, %+v", name, err, j.Status())
 	}
 }
 

@@ -14,6 +14,7 @@
 | `Restart(release)` | None | Restarts the console. `release` must be the `next` release of the status, so the player confirms what starts |
 | `Rollback()` | Job ID | Makes the previous release the next one to start |
 | `SetProfile(name)` | Job ID | Applies a hardware profile, and saves it when that succeeds |
+| `Qualify("confirm")` | None | Restarts the VM once to test `balanced` under load. No other argument grants consent |
 | `RunTest(name)` | Job ID | Runs a hardware test |
 | `Diagnostics()` | Text | None. The report has no private data |
 
@@ -38,7 +39,7 @@ A rollback marks the newest release with no attempts left, so that the boot load
 
 ## Hardware
 
-The module of a board lists its operations. The script is a part of the image, and the storage partition holds only the name of the profile:
+The module of a board lists its operations. The service runs scripts only from the image, never from the storage partition:
 
 ```nix
 gabeStation.hardware = {
@@ -55,8 +56,16 @@ gabeStation.hardware = {
 
 - Every host has the profile `safe`, which is the default. A board with other profiles must give it a script that undoes their changes.
 - Profiles and tests never run while a release is on trial, or from the safe boot entry. After the confirmation, they are available from the next start.
-- The profile is saved after its script has succeeded, so a profile that stops the console is not applied again.
+- The VM records the profile before it runs the script. If the script hangs, the next start uses `safe` instead of trying again.
 - The `bc250` host has only `safe`. Only the `vm` host simulates tuning and cooling.
+
+In the VM, `gabectl profile balanced` selects the profile without qualifying it. Running `gabectl test load` separately does not count as a pass. To test what the simulated driver sees at boot, run `gabectl qualify --confirm`. The service requires normal cooling, no other operation and the same confirmed release for the next start.
+
+The VM replaces the plain profile name in `/storage/system/profiles/selected` with a root-only JSON record (version 1, mode `0600`). **Old VM selections no longer apply.** A plain name, a corrupt record or a mismatch in board UUID, firmware, driver or test revision selects `safe`. The image sets `driver` to `vm-${config.system.image.version}` and `test` to `load-1`. Change the test revision when the load test changes.
+
+Only the next boot in the same QEMU process can use the recorded consent to start a pending test. The VM records the attempt before it applies `balanced`. It keeps the profile only if the driver sees it and the load test passes. An interruption, a cooling fault or a failed test restores `safe` without another attempt. The `(Safe)` entry cancels consent.
+
+`Status()` and `gabectl status --json` expose `qualification` only in the VM. Read `phase` to distinguish a manual choice (`selected`) from a successful test (`passed`). The other fields are `candidate`, `lastPass`, `attempts` and `reason`. A previous pass does not override a failure. The attempt count is independent of the [release trial](updates.md#trial-of-a-new-release).
 
 In the VM, open **Cooling** in the Control Centre or run `gabectl status --json` and inspect `cooling`. A missing reading is `null`. The `reason` field tells you why the VM refuses `balanced` and the tests. Other hosts omit `cooling`.
 

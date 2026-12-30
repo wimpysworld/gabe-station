@@ -65,7 +65,7 @@ func (m *Model) request(a Action) reply {
 	}
 	r := reply{method: a.Method}
 	switch a.Method {
-	case "Restart", "SetProfile", "RunTest":
+	case "Restart", "Qualify", "SetProfile", "RunTest":
 		r.answer, r.callErr = m.client.Call(a.Method, a.Argument)
 	case "Check", "Stage", "Rollback", "Diagnostics":
 		r.answer, r.callErr = m.client.Call(a.Method)
@@ -85,7 +85,7 @@ func (m *Model) receive(r reply) {
 			m.Err = r.callErr
 		case r.method == "Diagnostics":
 			m.Report = r.answer
-		case r.method != "Restart":
+		case r.method != "Restart" && r.method != "Qualify":
 			m.jobID = r.answer
 		}
 	}

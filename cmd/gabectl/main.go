@@ -22,6 +22,7 @@ const usage = `Usage: gabectl <command>
   rollback             Start the previous release at the next restart
   profile <name>       Select a hardware profile
   test <name>          Run a hardware test
+  qualify [--confirm]  Explain or start the simulated balanced profile trial
   diagnostics          Print a report without private data
 
 A job continues when gabectl stops. Run the same command again to follow it.
@@ -56,6 +57,9 @@ func run(arguments []string) error {
 		fmt.Print(usage)
 		return nil
 	}
+	if command == "qualify" && len(rest) == 0 {
+		return errors.New("the console will restart to test the simulated balanced profile under load. It could hang. If it does, restart and choose Safe in the boot menu. Run gabectl qualify --confirm to continue")
+	}
 
 	client, err := station.Connect()
 	if err != nil {
@@ -83,6 +87,9 @@ func run(arguments []string) error {
 		return err
 	case command == "restart" && len(rest) == 1:
 		_, err := client.Call("Restart", rest[0])
+		return err
+	case command == "qualify" && len(rest) == 1 && rest[0] == "--confirm":
+		_, err := client.Call("Qualify", "confirm")
 		return err
 	case command == "diagnostics" && len(rest) == 0:
 		text, err := client.Call("Diagnostics")
@@ -135,6 +142,12 @@ func show(status station.Status) {
 	}
 	if c := status.Cooling; c != nil && c.Reason != "" {
 		fmt.Printf("Cooling:   %s (simulated)\n", c.Reason)
+	}
+	if q := status.Qualification; q != nil {
+		fmt.Printf("Qualification: %s (candidate: %s, last pass: %s, attempts: %d)\n", q.Phase, q.Candidate, q.LastPass, q.Attempts)
+		if q.Reason != "" {
+			fmt.Printf("Reason:    %s\n", q.Reason)
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(status.Profiles)) {
 		mark := " "

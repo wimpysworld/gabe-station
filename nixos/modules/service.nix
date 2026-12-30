@@ -34,13 +34,19 @@ let
 
   descriptions = lib.mapAttrs (_: operation: operation.description);
 
-  configuration = pkgs.writers.writeJSON "gabe-stationd.json" {
-    inherit simulated;
-    release = config.system.image.version;
-    updates = config.gabeStation.update.enable;
-    profiles = descriptions hardware.profiles;
-    tests = descriptions hardware.tests;
-  };
+  configuration = pkgs.writers.writeJSON "gabe-stationd.json" (
+    {
+      inherit simulated;
+      release = config.system.image.version;
+      updates = config.gabeStation.update.enable;
+      profiles = descriptions hardware.profiles;
+      tests = descriptions hardware.tests;
+    }
+    // lib.optionalAttrs simulated {
+      driver = "vm-${config.system.image.version}";
+      test = "load-1";
+    }
+  );
 
   # Lists the boot entries, because the updater has not run since the start of the console.
   list = pkgs.writeShellApplication {
@@ -66,18 +72,15 @@ let
   );
 
   checkCooling = "${package}/bin/gabe-stationd --check-cooling";
+  journal = "${package}/bin/gabe-stationd ${configuration} --journal";
+  updateGuard = lib.mkIf (simulated && config.gabeStation.update.enable) {
+    after = [ "gabe-station-driver.service" ];
+    environment.QUALIFICATION_FREE = pkgs.writeShellScript "qualification-free" "exec ${journal} free";
+  };
   resetMemory = "systemctl start gabe-station-memory-reset.service";
-  lock =
-    flags:
-    lib.optionalString simulated ''
-      exec {lock}> /run/simulated-hardware.lock
-      ${pkgs.util-linux}/bin/flock ${flags} "$lock"
-    '';
-  saveProfile = ''
-    echo "$name" > "$selected.tmp"
-    sync "$selected.tmp"
-    mv "$selected.tmp" "$selected"
-    sync --file-system /storage
+  lock = flags: ''
+    exec {lock}> /run/simulated-hardware.lock
+    ${pkgs.util-linux}/bin/flock ${flags} "$lock"
   '';
 in
 {
@@ -95,7 +98,10 @@ in
     gabeStation.experiments = [
       "gabe-station-profile"
     ]
-    ++ lib.optional simulated "gabe-station-cooling"
+    ++ lib.optionals simulated [
+      "gabe-station-cooling"
+      "gabe-station-qualification"
+    ]
     ++ map (name: "gabe-station-test-${name}") (lib.attrNames hardware.tests);
 
     environment.systemPackages = [ package ];
@@ -103,8 +109,11 @@ in
     security.polkit.enable = true;
 
     systemd.services = {
+      "gabe-station-update@" = updateGuard;
+      gabe-station-rollback = updateGuard;
       gabe-stationd = {
         description = "Gabe Station operations";
+        after = lib.optional simulated "gabe-station-driver.service";
         path = [
           config.systemd.package
           pkgs.coreutils
@@ -138,13 +147,12 @@ in
           while true; do
             if [ -e /run/simulated-experiment ] && ! ${checkCooling}; then
               # Fail running tests, then wait for their writers and any profile save.
-              systemctl kill --signal=KILL 'gabe-station-test-*.service' || true
+              systemctl kill --signal=KILL 'gabe-station-test-*.service' gabe-station-qualification.service || true
               (
                 ${lock ""}
-                selected=/storage/system/profiles/selected
-                name=safe
                 ${profiles}/safe
-                ${saveProfile}
+                ${journal} reset
+                rm -f /run/simulated-qualification
                 # Keep the lock until swapoff succeeds, even if the sensor recovers.
                 until ${resetMemory}; do sleep 1; done
                 rm -f /run/simulated-experiment
@@ -166,45 +174,114 @@ in
           Type = "oneshot";
           RemainAfterExit = true;
         };
-        # The files hold only a name. The scripts are part of the image.
-        script = ''
-          requested=/run/gabe-station/profile
-          selected=/storage/system/profiles/selected
-          save=false
-          if [ -e "$requested" ]; then
-            name="$(< "$requested")"
-            rm "$requested"
-            save=true
-            # A request must not hold up updates while the monitor retries swapoff.
-            ${lock "-n"}
-          else
-            ${lock ""}
-            name="$(cat "$selected" || true)"
-            case "$name" in
-              ${lib.concatStringsSep " | " (lib.attrNames hardware.profiles)}) ;;
-              *) name=safe ;;
-            esac
-          fi
-          ${lib.optionalString simulated ''
-            if [ "$name" != safe ]; then
-              if ${checkCooling}; then
-                touch /run/simulated-experiment
+        script =
+          if simulated then
+            ''
+              requested=/run/gabe-station/profile
+              if [ -e "$requested" ]; then
+                name="$(< "$requested")"
+                rm "$requested"
+                # Never wait for a monitor that is retrying swapoff.
+                ${lock "-n"}
+                ${journal} free
+                case "$name" in
+                  safe | balanced) ${journal} "$name" ;;
+                  *) exit 1 ;;
+                esac
               else
-                # Reject a new request, but replace an unsafe saved profile at boot.
-                if "$save"; then exit 1; fi
-                name=safe
-                save=true
+                ${lock ""}
+                name="$(${journal} boot)"
               fi
-            fi
-          ''}
-          ${profiles}/"$name"
-          # A profile that stops the console is not saved.
-          if "$save"; then
-            ${saveProfile}
+              if [ "$name" = balanced ]; then
+                touch /run/simulated-experiment
+                if ${profiles}/balanced && ${journal} applied; then
+                  case "$(${journal} phase)" in
+                    running) echo running > /run/simulated-qualification && exit 0 ;;
+                    selected | passed) exit 0 ;;
+                  esac
+                fi
+                ${profiles}/safe
+                ${journal} fail
+                rm -f /run/simulated-qualification
+                exit 1
+              else
+                ${profiles}/safe
+                ${resetMemory}
+              fi
+            ''
+          else
+            ''
+              requested=/run/gabe-station/profile
+              selected=/storage/system/profiles/selected
+              save=false
+              if [ -e "$requested" ]; then
+                name="$(< "$requested")"
+                rm "$requested"
+                save=true
+              else
+                name="$(cat "$selected" || true)"
+                case "$name" in
+                  ${lib.concatStringsSep " | " (lib.attrNames hardware.profiles)}) ;;
+                  *) name=safe ;;
+                esac
+              fi
+              ${profiles}/"$name"
+              # A profile that stops the console is not saved.
+              if "$save"; then
+                echo "$name" > "$selected.tmp"
+                sync "$selected.tmp"
+                mv "$selected.tmp" "$selected"
+                sync --file-system /storage
+              fi
+            '';
+      };
+
+      gabe-station-driver = lib.mkIf simulated {
+        description = "Capture the profile seen by the simulated driver at boot";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "gabe-station-profile.service" ];
+        unitConfig.RequiresMountsFor = "/storage";
+        serviceConfig.Type = "oneshot";
+        script = ''
+          ${lock ""}
+          if [ -e /run/simulated-hardware ]; then
+            cp /run/simulated-hardware /run/simulated-driver
+          else
+            # Safe and counted boots skip every experiment, including profile application.
+            ${journal} safe-boot
+            echo safe > /run/simulated-driver
           fi
-          ${lib.optionalString simulated ''
-            if [ "$name" = safe ]; then ${resetMemory}; fi
-          ''}
+        '';
+      };
+
+      gabe-station-qualification = lib.mkIf simulated {
+        description = "Qualify the simulated profile under load";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "gabe-station-driver.service" ];
+        unitConfig.RequiresMountsFor = "/storage";
+        script = ''
+          ${lock ""}
+          # The marker is empty until a planned reboot consumes the permission.
+          [ -s /run/simulated-qualification ] || exit 0
+          [ "$(${journal} phase)" = running ]
+          [ "$(< /run/simulated-driver)" = balanced ]
+          ${checkCooling}
+          ${hardware.tests.load.script}
+          rm -f /run/simulated-load-active
+          ${journal} passed
+          rm -f /run/simulated-qualification
+        '';
+        postStop = ''
+          if [ "$SERVICE_RESULT" != success ] || [ "$EXIT_CODE" != exited ]; then
+            rm -f /run/simulated-load-active
+            ${lock ""}
+            # The cooling monitor may already have reset the profile.
+            if [ "$(< /run/simulated-hardware)" = balanced ]; then
+              ${profiles}/safe
+              ${journal} load-failed
+              rm -f /run/simulated-qualification
+            fi
+          fi
         '';
       };
     }
@@ -217,6 +294,7 @@ in
         script =
           lib.optionalString simulated ''
             ${lock "-n"}
+            ${journal} free
             touch /run/simulated-experiment
             ${checkCooling}
           ''

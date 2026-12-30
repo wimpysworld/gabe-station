@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -21,6 +22,7 @@ import (
 const (
 	runtimeDirectory = "/run/gabe-station"
 	selectedProfile  = "/storage/system/profiles/selected"
+	liveTrial        = "/run/simulated-qualification"
 	// The boot loader sets this variable when it counts the start, so the release is on trial.
 	countedStart = "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 	safeProfile  = "safe"
@@ -33,8 +35,27 @@ type Config struct {
 	Release   string            `json:"release"`
 	Updates   bool              `json:"updates"`
 	Simulated bool              `json:"simulated"`
+	Driver    string            `json:"driver"`
+	Test      string            `json:"test"`
 	Profiles  map[string]string `json:"profiles"`
 	Tests     map[string]string `json:"tests"`
+}
+
+// Journal opens a fresh view of the VM trial if the image contains both operations.
+func (c Config) Journal() *Journal {
+	_, balanced := c.Profiles["balanced"]
+	_, load := c.Tests["load"]
+	if !c.Simulated || !balanced || !load {
+		return nil
+	}
+	j := NewJournal(c.Driver, c.Test)
+	return &j
+}
+
+// Busy keeps a live trial exclusive even if the journal or firmware becomes unreadable.
+func (j Journal) Busy() bool {
+	_, err := os.Stat(liveTrial)
+	return !errors.Is(err, os.ErrNotExist) || j.Status().Busy()
 }
 
 type service struct {
@@ -140,22 +161,31 @@ func (s *service) releases() releases {
 
 func (s *service) status() station.Status {
 	disk := s.releases()
-	profile := readLine(selectedProfile)
+	profile := safeProfile
+	var qualification *station.Qualification
+	if j := s.config.Journal(); j != nil {
+		q := j.Status()
+		qualification = &q
+		profile = q.Profile()
+	} else if !s.config.Simulated {
+		profile = readLine(selectedProfile)
+	}
 	locked := s.hardwareIsFree()
 	if _, ok := s.config.Profiles[profile]; !ok || locked != nil {
 		profile = safeProfile
 	}
 	return station.Status{
-		Release:  s.config.Release,
-		Next:     disk.next,
-		Previous: disk.previous,
-		Trial:    disk.trial,
-		Update:   readLine(filepath.Join(runtimeDirectory, "state")),
-		Profile:  profile,
-		Profiles: s.config.Profiles,
-		Tests:    s.config.Tests,
-		Cooling:  s.cooling(profile, locked),
-		Job:      s.jobs.snapshot(),
+		Release:       s.config.Release,
+		Next:          disk.next,
+		Previous:      disk.previous,
+		Trial:         disk.trial,
+		Update:        readLine(filepath.Join(runtimeDirectory, "state")),
+		Profile:       profile,
+		Profiles:      s.config.Profiles,
+		Tests:         s.config.Tests,
+		Cooling:       s.cooling(profile, locked),
+		Qualification: qualification,
+		Job:           s.jobs.snapshot(),
 	}
 }
 
@@ -204,7 +234,12 @@ func (s *service) request(sender dbus.Sender, name, argument string, prepare fun
 	if err := s.authorise(sender, name); err != nil {
 		return "", reply(err)
 	}
-	id, err := s.jobs.request(name, argument, prepare)
+	id, err := s.jobs.request(name, argument, func() error {
+		if j := s.config.Journal(); j != nil && j.Busy() {
+			return errBusy
+		}
+		return prepare()
+	})
 	if err == nil {
 		log.Printf("%s requested %s %s: job %s", sender, name, argument, id)
 	}
@@ -245,7 +280,6 @@ func (s *service) SetProfile(name string, sender dbus.Sender) (string, *dbus.Err
 		if err := s.canTune(name == safeProfile); err != nil {
 			return err
 		}
-		// The unit saves the choice after it has applied the profile.
 		return writeFile(filepath.Join(runtimeDirectory, "profile"), []byte(name+"\n"))
 	})
 }
@@ -255,12 +289,18 @@ func (s *service) RunTest(name string, sender dbus.Sender) (string, *dbus.Error)
 	return s.request(sender, "test", name, func() error { return s.canTune(false) })
 }
 
-// hardwareIsFree has the same rules as gabeStation.experiments.
+// BootMode reads the same restrictions as gabeStation.experiments.
+func BootMode() (safe, counted bool) {
+	_, err := os.Stat(countedStart)
+	return slices.Contains(strings.Fields(readLine("/proc/cmdline")), "gabe.safe"), err == nil
+}
+
 func (s *service) hardwareIsFree() error {
-	if _, err := os.Stat(countedStart); err == nil {
+	safe, counted := BootMode()
+	if counted {
 		return refusal("this release started on trial, so restart the console after its confirmation")
 	}
-	if slices.Contains(strings.Fields(readLine("/proc/cmdline")), "gabe.safe") {
+	if safe {
 		return safeBoot
 	}
 	return nil
@@ -272,11 +312,71 @@ func (s *service) Restart(release string, sender dbus.Sender) *dbus.Error {
 		return reply(err)
 	}
 	return reply(s.jobs.exclusive(func() error {
+		if j := s.config.Journal(); j != nil && j.Busy() {
+			return errBusy
+		}
 		if next := s.releases().next; release != next {
 			return refusal(fmt.Sprintf("release %q starts next, not %q", next, release))
 		}
-		return s.conn.Object("org.freedesktop.login1", "/org/freedesktop/login1").
-			Call("org.freedesktop.login1.Manager.Reboot", 0, false).Err
+		return s.reboot()
+	}))
+}
+
+func (s *service) reboot() error {
+	return s.conn.Object("org.freedesktop.login1", "/org/freedesktop/login1").
+		Call("org.freedesktop.login1.Manager.Reboot", 0, false).Err
+}
+
+// Qualify records consent to restart and test the simulated balanced profile once.
+func (s *service) Qualify(confirmation string, sender dbus.Sender) *dbus.Error {
+	if err := s.authorise(sender, "qualify"); err != nil {
+		return reply(err)
+	}
+	if confirmation != "confirm" {
+		return reply(refusal("qualification requires confirmation"))
+	}
+	if !s.config.Simulated {
+		return reply(refusal("qualification is not available"))
+	}
+	return reply(s.jobs.exclusive(func() error {
+		// Also exclude direct systemd requests and the cooling monitor.
+		for _, path := range []string{runtimeDirectory + "/lock", "/run/simulated-hardware.lock"} {
+			file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+				if errors.Is(err, syscall.EWOULDBLOCK) {
+					return errBusy
+				}
+				return err
+			}
+		}
+		j := s.config.Journal()
+		if j == nil {
+			return refusal("qualification is not available")
+		}
+		if j.Busy() {
+			return errBusy
+		}
+		if err := s.canTune(false); err != nil {
+			return err
+		}
+		if disk := s.releases(); disk.trial || disk.next != s.config.Release {
+			return refusal("release change pending")
+		}
+		if err := os.WriteFile(liveTrial, nil, 0o600); err != nil {
+			return err
+		}
+		if err := j.Start(); err != nil {
+			return errors.Join(err, os.Remove(liveTrial))
+		}
+		if err := s.reboot(); err != nil {
+			return errors.Join(err, j.Reset("restart failed"), os.Remove(liveTrial))
+		}
+		s.jobs.changed()
+		return nil
 	}))
 }
 

@@ -3,6 +3,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 
@@ -11,10 +13,10 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	if len(os.Args) != 2 {
-		log.Fatal("usage: gabe-stationd <configuration file> | --check-cooling")
+	if len(os.Args) != 2 && (len(os.Args) != 4 || os.Args[2] != "--journal") {
+		log.Fatal("usage: gabe-stationd <configuration file> [--journal <operation>] | --check-cooling")
 	}
-	if os.Args[1] == "--check-cooling" {
+	if len(os.Args) == 2 && os.Args[1] == "--check-cooling" {
 		if c := daemon.ReadCooling(); c.Reason != "" {
 			log.Fatal(c.Reason)
 		}
@@ -28,5 +30,56 @@ func main() {
 	if err := json.Unmarshal(data, &config); err != nil {
 		log.Fatal(err)
 	}
+	if len(os.Args) == 4 {
+		if err := journal(config, os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	log.Fatal(daemon.Run(config))
+}
+
+func journal(config daemon.Config, operation string) error {
+	j := config.Journal()
+	if j == nil {
+		return errors.New("qualification is not available")
+	}
+	switch operation {
+	case "boot":
+		name, err := j.Boot()
+		if err != nil {
+			log.Print(err)
+			name = "safe"
+		}
+		fmt.Println(name)
+	case "safe-boot":
+		safe, counted := daemon.BootMode()
+		if safe {
+			return j.Reset("safe boot")
+		}
+		if counted && j.Status().Busy() {
+			return j.Reset("interrupted")
+		}
+	case "safe", "balanced":
+		return j.Select(operation)
+	case "applied":
+		return j.Applied()
+	case "passed":
+		return j.Passed()
+	case "reset":
+		return j.Reset("cooling fault")
+	case "fail":
+		return j.Reset("profile failed")
+	case "load-failed":
+		return j.Reset("load failed")
+	case "phase":
+		fmt.Println(j.Status().Phase)
+	case "free":
+		if j.Busy() {
+			return errors.New("another operation is running")
+		}
+	default:
+		return errors.New("unknown journal operation")
+	}
+	return nil
 }

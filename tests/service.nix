@@ -9,6 +9,7 @@
 let
   probe = ''
     sensors=/run/simulated-sensors.json
+    journal=/storage/system/profiles/selected
     swap=/storage/system/swap/memory
     zswap=/sys/module/zswap/parameters/enabled
 
@@ -48,7 +49,11 @@ let
     }
     factory() {
       wait_for grep -qx safe /run/simulated-hardware
-      wait_for grep -qx safe /storage/system/profiles/selected
+      wait_for jq -e '.phase == "failed" and .candidate == "safe"' "$journal"
+    }
+    driver() {
+      wait_for grep -qx "$1" /run/simulated-driver
+      is .profile "$1"
     }
     memory_off() {
       [ ! -e /run/simulated-memory ] && ! grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx N "$zswap"
@@ -56,9 +61,12 @@ let
 
     # The player is also the user of this shell, but it has no session at the console.
     unauthorised() {
-      for request in check stage rollback "restart 1" "profile balanced" "test load" diagnostics; do
+      for request in check stage rollback "restart 1" "profile balanced" "test load" "qualify --confirm" diagnostics; do
         refused "not authorised" runuser -u player -- gabectl $request
       done
+      refused hang player qualify
+      grep -q Safe <<< "$answer" || fail "the warning omitted Safe recovery"
+      is .qualification.phase idle
       is .job null
       [ ! -e /run/gabe-station/state ] || fail "an unauthorised request changed the state"
       [ "$(cat /run/simulated-hardware)" = safe ] || fail "an unauthorised request changed the hardware"
@@ -76,11 +84,13 @@ let
       is .job.id "$job"
       refused "another operation" player test load
       refused "another operation" gabectl restart 1
+      refused "another operation" player qualify --confirm
       answers "staged 2" player stage
       is .job.id "$job"
       answers "staged 2" gabectl stage
       is .next 2
       is .previous 1
+      refused "release change pending" player qualify --confirm
       refused "release \"2\" starts next" player restart 1
     }
 
@@ -90,7 +100,8 @@ let
       refused "on trial" player profile safe
       refused "on trial" player test load
       refused "on trial" player test memory-4
-      is .profile safe
+      refused "on trial" player qualify --confirm
+      driver safe
       until [ "$(status .trial)" = false ]; do sleep 1; done
       is .next 2
     }
@@ -100,6 +111,8 @@ let
       [ ! -e "$swap" ] && memory_off || fail "the comparison changed a small disk"
       answers balanced player profile balanced
       is .profile balanced
+      is .qualification.phase selected
+      is .qualification.lastPass safe
       [ "$(cat /run/simulated-hardware)" = balanced ] || fail "the profile was not applied"
       refused "no such operation" player profile ../balanced
       answers passed player test load
@@ -152,7 +165,7 @@ let
 
     offline() {
       # Lose cooling after the saved profile takes effect, before any client connects.
-      wait_for grep -qx balanced /run/simulated-hardware
+      wait_for grep -qx balanced /run/simulated-driver
       [ ! -e "$swap" ] && memory_off || fail "the console allocated swap at boot"
       fan 0
       factory
@@ -165,6 +178,7 @@ let
       is .update offline
 
       wait_for test ! -e /run/simulated-experiment
+      refused "fan stopped" player qualify --confirm
       fan 1800
       answers balanced player profile balanced
       is .cooling.reason ""
@@ -208,7 +222,61 @@ let
       is .cooling.memoryMiB 0
     }
 
+    # The probe runs again after the requested restart. Never request a second attempt.
+    qualify() {
+      if [ ! -e /home/player/qualifying ]; then
+        driver safe
+        is .qualification.phase failed
+        touch /home/player/qualifying
+        player qualify --confirm
+        sleep infinity
+      fi
+      driver balanced
+      is .qualification.attempts 1
+    }
+
+    passed() {
+      wait_for jq -e '.phase == "passed"' "$journal"
+      is .qualification.lastPass balanced
+    }
+
+    interrupt() {
+      wait_for test -e /run/simulated-load-active
+      is .qualification.phase running
+      is .qualification.lastPass safe
+      refused "another operation" player qualify --confirm
+      # Hold the load through loss of the firmware reading and a daemon restart.
+      systemctl stop gabe-station-cooling
+      mv "$sensors" "$sensors.saved"
+      systemctl restart gabe-stationd
+      is .cooling.reason "sensors missing"
+      refused "another operation" player stage
+      is .job null
+      if systemctl start gabe-station-update@stage; then fail "direct stage succeeded"; fi
+      [ ! -e /run/gabe-station/state ] || fail "stage started the updater"
+      mv "$sensors.saved" "$sensors"
+      systemctl start gabe-station-cooling
+      is .qualification.phase running
+      echo client > /home/player/simulated-fault
+      sync /home/player/simulated-fault
+      [ -e /run/simulated-load-active ] || fail "the load stopped before the cut"
+      echo "cut the power"
+      sleep infinity
+    }
+
+    recovered() {
+      driver safe
+      is .qualification.phase failed
+      is .qualification.attempts 1
+      is .qualification.reason interrupted
+      [ ! -e /run/simulated-load-active ] || fail "the load restarted"
+    }
+
     safe_entry() {
+      driver safe
+      is .qualification.phase failed
+      is .qualification.attempts 0
+      refused "safe mode" player qualify --confirm
       refused "safe mode" player profile safe
       refused "safe mode" player test memory-4
       memory_off || fail "the safe entry activated the comparison"
@@ -243,9 +311,44 @@ run {
     start vm offline offline -nic none
     completed offline
 
+    # Qualification must leave both the confirmed entry and the rejected release alone.
+    entries() {
+      trace vm "$1"
+      expect "$1" "entry: gabe-station_1.efi"
+      expect "$1" "entry: gabe-station_2+0-0.efi"
+    }
+    start vm running 'qualify; interrupt' -fw_cfg name=opt/hold,string=yes
+    expect running "cut the power"
+    refuse running "probe failed"
+    entries running
+    start vm recovered 'recovered; ! ready || fail "Steam started"; rm /home/player/simulated-fault'
+    completed recovered
+    entries recovered
+    start vm repeated recovered
+    completed repeated
+    entries repeated
+
+    # Stop QEMU before the planned restart and choose Safe with the intent still pending.
+    start vm pending 'player qualify --confirm; sleep infinity' -no-reboot
+    refuse pending "probe failed"
     echo "default *@safe" > vm/loader.conf
     mcopy -o -i "$(esp vm)" vm/loader.conf ::/loader/loader.conf
     start vm safe safe_entry
     completed safe
+
+    # A fresh launch must not honour the restart permission from the previous one.
+    new_disk journal
+    start journal abandoned 'player qualify --confirm; sleep infinity' -no-reboot
+    refuse abandoned "probe failed"
+    start journal passed 'qualify; passed'
+    completed passed
+    mv journal/board-uuid journal/old-board-uuid
+    start journal moved 'driver safe; answers balanced player profile balanced; echo broken > "$journal"'
+    completed moved
+    start journal corrupt 'driver safe; answers balanced player profile balanced'
+    completed corrupt
+    install_two journal
+    boot journal 2 incompatible 'is .release 2; is .trial false; driver safe'
+    completed incompatible
   '';
 }

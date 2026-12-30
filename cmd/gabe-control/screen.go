@@ -255,9 +255,12 @@ func (v canvas) activity(m *control.Model) {
 		width -= 172
 	}
 	j := m.Status.Job
+	q := m.Status.Qualification
+	overview := m.Page == control.Overview && (j == nil || j.State != station.Running)
+	showQualification := q != nil && q.Phase != "idle" && (q.Busy() || overview || (j == nil && m.Page == control.Hardware))
 	y := 595
 	if m.Err != nil {
-		if !m.Online || j == nil {
+		if !m.Online || (j == nil && !showQualification) {
 			v.label(m.Err.Error(), 392, y, width, 21, 600, pink, text.AlignStart)
 			return
 		}
@@ -269,6 +272,21 @@ func (v canvas) activity(m *control.Model) {
 	switch {
 	case m.Busy:
 		message = "Waiting for the console…"
+	case showQualification:
+		switch q.Phase {
+		case "pending":
+			message = "Restarting to test " + q.Candidate + "…"
+		case "running":
+			message = fmt.Sprintf("Testing %s under load   ·   Attempt %d", q.Candidate, q.Attempts)
+		case "applying":
+			message = "Applying profile: " + q.Candidate
+		case "selected":
+			message = "Selected manually: " + q.Candidate
+		case "passed":
+			message = "Qualification passed: " + q.LastPass
+		case "failed":
+			message, fg = "Factory settings   ·   Reason: "+q.Reason, pink
+		}
 	case j != nil:
 		name := strings.TrimSpace(j.Operation + " " + j.Argument)
 		switch j.State {
@@ -297,14 +315,20 @@ func (v canvas) confirm(a control.Action) {
 	v.box(v.rect(0, 112, 1280, 530), 0, color.RGBA{4, 3, 14, 212})
 	v.box(v.rect(256, 200, 768, 320), 22, panel)
 	v.label(a.Label+"?", 296, 258, 688, 32, 710, white, text.AlignStart)
-	v.label(a.Description, 296, 320, 688, 22, 490, soft, text.AlignStart)
-	if a.Method == "Rollback" {
+	y, confirm := 320, "Confirm"
+	switch a.Method {
+	case "Rollback":
 		v.label("The updater will skip the rejected release.", 296, 354, 688, 22, 490, soft, text.AlignStart)
+	case "Qualify":
+		y, confirm = 308, "Restart and test"
+		v.label("If the console freezes, turn it off.", 296, 342, 688, 22, 490, soft, text.AlignStart)
+		v.label("Hold Space as you turn it back on, then choose (Safe).", 296, 376, 688, 22, 490, soft, text.AlignStart)
 	}
+	v.label(a.Description, 296, y, 688, 22, 490, soft, text.AlignStart)
 	cancel := v.button(control.ConfirmBounds(v.w, v.h, false), raised)
 	accept := v.button(control.ConfirmBounds(v.w, v.h, true), raised)
 	v.label("Cancel", 460, 446, 288, 24, 670, cancel, text.AlignCenter)
-	v.label("Confirm", 820, 446, 288, 24, 670, accept, text.AlignCenter)
+	v.label(confirm, 820, 446, 288, 24, 670, accept, text.AlignCenter)
 }
 
 func (v canvas) prompts(m *control.Model) {

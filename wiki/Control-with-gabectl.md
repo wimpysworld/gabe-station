@@ -10,6 +10,8 @@
 | `gabectl restart <release>` | Restarts into the release that the status shows as `Next` |
 | `gabectl rollback` | Starts the previous release at the next restart |
 | `gabectl profile <name>` | Selects a hardware profile |
+| `gabectl qualify` | Explains the restart and recovery steps without starting a test |
+| `gabectl qualify --confirm` | Restarts the virtual machine once to test `balanced` under load |
 | `gabectl test <name>` | Runs a hardware test |
 | `gabectl diagnostics` | Prints a report for a fault |
 
@@ -21,6 +23,12 @@
 ## Hardware profiles
 
 `safe` is the only profile for the BC-250 at present. It is the factory setting. Profiles and tests are not available while a release is on trial, or from a `(Safe)` entry in the start menu.
+
+Only the virtual machine can test `balanced`. In the Control Centre, choose **Hardware**, **Qualify profile: balanced**, then **Restart and test**. This has the same effect as `gabectl qualify --confirm`. The next start must use the current release.
+
+After the restart, look for **Qualification passed: balanced** on **Overview** or run `gabectl status` and look for `passed`. Choosing `balanced` by hand shows `selected`, which does not count as a pass. If the test fails, the VM restores `safe` and shows the reason.
+
+If the VM freezes, stop QEMU. Hold the space bar as you start it again and choose the entry marked `(Safe)`. This cancels the test. A profile test never uses a release attempt.
 
 ## Report a fault
 
