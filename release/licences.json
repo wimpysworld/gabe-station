@@ -1,0 +1,140 @@
+{
+  "reviewed": {
+    "bc250": {
+      "bootstrapSha256": "03a63bf9e515e11c30aeff2ed038a5c5e0c1bd3147301ab32f7dcff98c21093b",
+      "outputsSha256": "eb007ccaffe4da41ec5d46abead258c27ab5f17f10ae0dcc67adcdd7034defc1"
+    },
+    "vm": {
+      "bootstrapSha256": "83bdfcdb94f595ba525eb869997187e9898d4201cd3c7655a19da71e7d59c125",
+      "outputsSha256": "953360053d2dc0167b6891798f24e852f04af46f4145309abf0b5744775dd820"
+    }
+  },
+  "records": {
+    "steam": {
+      "source": "Valve Steam launcher 1.0.0.87, patched by nixpkgs 6aa7b2cef3e53e8098d6f01a7dc8f54b350f4957 and repacked by Jovian.",
+      "licence": "Proprietary Steam distribution and trademark rights not established.",
+      "evidence": "steam-jupiter-unwrapped contains bin/steam, lib/steam, Valve icons and share/doc/steam/steam_subscriber_agreement.txt. See https://store.steampowered.com/steamos/ partner FAQ and https://store.steampowered.com/subscriber_agreement/ sections 1.B, 2.A and 2.G.",
+      "obligations": "Obtain Valve's licence for shipping Steam on this image, including modifications and use of marks, or remove it. A user subscription is not a distribution licence.",
+      "decision": "blocked"
+    },
+    "bootstrap": {
+      "source": "Jovian-Experiments/Jovian-NixOS b4aac7aebdba55550b1d4b04ccb524b9ed325313 pkgs/steam/unwrapped.nix replaces the bootstrap with Jupiter 20251031.0.",
+      "licence": "Valve proprietary client plus third-party terms. Jovian's MIT licence does not cover the archive.",
+      "evidence": "The reviewed lib/steam/bootstraplinux_ubuntu12_32.tar.xz contains steam, steamclient.so, steamwebhelper, Scout, SteamRT, pressure-vessel, codecs, steamui/licenses.txt and fonts including Roboto Mono. This is not a download-only launcher.",
+      "obligations": "Obtain permission for these client binaries. Check runtime sources, codec rights, font licences and notices, or omit the archive.",
+      "decision": "blocked"
+    },
+    "substitutes": {
+      "source": "nixos/hosts/vm/simulated-session.nix",
+      "licence": "BlueOak-1.0.0 for the project scripts.",
+      "evidence": "The VM uses shell substitutes for Steam, steamwebhelper and Gamescope. The reviewed steam-unwrapped bootstrap is an empty tar archive.",
+      "obligations": "Include the project licence or its link. Do not apply this finding to the Valve binaries.",
+      "decision": "blocked"
+    },
+    "proton": {
+      "source": "Valve Proton and related compatibility tools, obtained separately through Steam.",
+      "licence": "No bundled payload identified. No rights assumed for future downloads.",
+      "evidence": "No Proton, Wine, DXVK or VKD3D payload found in either runtime inventory or the reviewed bootstrap. A Wine icon or ProtonDB search provider is not an executable.",
+      "obligations": "Review each tool and matching sources before bundling it. Never capture an installed Steam library.",
+      "decision": "absent"
+    },
+    "deck": {
+      "source": "Jovian jupiter-hw-support and steamdeck-firmware 20261028.1, jupiter-dock-updater-bin 20261116.01.",
+      "licence": "Renesas proprietary restrictions. BIOS, controller firmware and dock updater rights unresolved.",
+      "evidence": "SteamOS Manager brings in share/jupiter_bios and share/jupiter_controller_fw_updater/RA_bootloader_updater/linux_host_tools/rfp-linux-x64. See License_Agreement.txt sections 2.1 to 2.4 and 3.3. Installed rfp-cli and libRFP.so differ from upstream. The dock updater README refers to an NDA.",
+      "obligations": "Remove the tools and firmware or obtain explicit permission to modify and redistribute them. Disabling hardware support does not remove the files.",
+      "decision": "blocked"
+    },
+    "theme": {
+      "source": "Jovian steamdeck-hw-theme 20261028.1, holo-session-selection 1.2-1 and jovian-updater-logo-helper.",
+      "licence": "Valve artwork, marks and session selector rights unresolved.",
+      "evidence": "share/holo cursors, share/icons/steam and share/plymouth/themes/steamos splash images ship in the theme output. Gamescope and the updater reference these assets.",
+      "obligations": "Replace the theme and selector or obtain asset and software redistribution rights. Do not imply endorsement.",
+      "decision": "blocked"
+    },
+    "session": {
+      "source": "Pinned Jovian packages, including gamescope-session 3.17.2-1 with the display and disk checks patched in nixos/modules/session.nix.",
+      "licence": "Gamescope 3.17.2 BSD-2-Clause, SteamOS Manager 26.4.1 MIT, scx_lavd GPL-2.0-only. Other scripts and assets unresolved.",
+      "evidence": "The session script and galileo-mura 0.20 remain even in the VM. Only the board ships the real compositor, SteamOS Manager and scx-scheds 1.1.4.linux.steamos.2.",
+      "obligations": "Supply notices and matching GPL sources, patches and build scripts. Establish rights for the remaining session files.",
+      "decision": "blocked"
+    },
+    "firmware": {
+      "source": "linux-firmware 20261224, including the eight amdgpu/cyan_skillfish2_*.bin.zst files and unrelated devices.",
+      "licence": "Per-file terms in upstream WHENCE, LICENSE.amdgpu and LICENSE.amd-ucode. Rights unresolved across the full output.",
+      "evidence": "The compressed output omits WHENCE and licence files. Nine WHENCE groups covering 19 shipped files, including ti_3410.fw and whiteheat.fw, report alleged GPL terms without visible source.",
+      "obligations": "Remove unneeded firmware. Restore required notices and terms, respect AMD binary-only, endorsement and export restrictions, and resolve missing source before distribution.",
+      "decision": "blocked"
+    },
+    "regdb": {
+      "source": "wireless-regdb 2026.09.03 from the locked nixpkgs.",
+      "licence": "ISC",
+      "evidence": "wireless-regdb-2026.09.03-zstd ships in both targets. See the upstream LICENCE file.",
+      "obligations": "Include the copyright and permission notice.",
+      "decision": "blocked"
+    },
+    "kernel": {
+      "source": "Linux 6.18.71 and modules in the locked nixpkgs, including AMDGPU on the console.",
+      "licence": "GPL-2.0-only for Linux, with per-file notices.",
+      "evidence": "Nixpkgs applies bridge-stp-helper, request-key-helper and randstruct-provide-seed-5.19. nixos/hosts/bc250/default.nix selects linuxPackages_6_18, not MastaG's kernel patches.",
+      "obligations": "Provide the corresponding source, configuration, patches, build scripts and notices for both kernels and modules.",
+      "decision": "blocked"
+    },
+    "graphics": {
+      "source": "Nixpkgs Mesa 26.3.3 for x86_64 and i686, including RADV and RadeonSI, plus mesa-libgbm 26.1.3.",
+      "licence": "Mesa predominantly MIT, with separate per-file and dependency terms.",
+      "evidence": "See hardware.mesa and hardware.mesa32, nixos/hosts/bc250/checks.nix and nixpkgs opencl.patch. No MastaG Mesa patches selected.",
+      "obligations": "Collect applicable licences and notices for both architectures. Check source obligations for all linked components.",
+      "decision": "blocked"
+    },
+    "board": {
+      "source": "e-tho/bc250-nixos d5d2bdb8d43e53a30c1545ad50ecfbdc221fd09e. The hardware inventory gives the exact package revisions and MastaG CEC source.",
+      "licence": "NCT6687D GPL-2.0-or-later, BC250 VRM GPL-2.0, CEC GPL-2.0-only. ACPI fix, memcfg and Cyan governor MIT.",
+      "evidence": "nixos/hosts/bc250/default.nix adds the sensors, tools and CEC scripts to system.extraDependencies. Inactive files still ship. See /etc/gabe-station/bc250.json.",
+      "obligations": "Retain notices and provide matching module and script sources, patches and build instructions.",
+      "decision": "blocked"
+    },
+    "fonts": {
+      "source": "Nixpkgs Noto CJK Sans 2.004 and Serif 2.003, Noto Color Emoji 2.051, Liberation 2.1.5, Unifont 18.0.01, DejaVu 2.37, FreeFont 20120503 and TeX Gyre 2.501.",
+      "licence": "OFL-1.1 for Noto, Liberation and Unifont. DejaVu includes Bitstream and Arev terms. FreeFont GPL-3.0-or-later. TeX Gyre LPPL.",
+      "evidence": "The fonts outputs include standalone fonts. The assets inventory also identifies embedded documentation and toolkit font files by output.",
+      "obligations": "Include font notices and licence texts, respect naming restrictions, supply FreeFont sources and review the additional font files.",
+      "decision": "blocked"
+    },
+    "control": {
+      "source": "cmd/gabe-control, golang.org/x/image v0.46.0 and the Guigui dependency in go.mod.",
+      "licence": "BlueOak-1.0.0 for project code, Bigelow & Holmes terms for Go Mono, OFL-1.1 for Inter 4.1.",
+      "evidence": "Go Mono and Inter are embedded in gabe-control, not standalone font outputs. See https://go.googlesource.com/image/+/refs/tags/v0.46.0/font/gofont/ttfs/README and the Inter OFL.txt.",
+      "obligations": "Include the project licence or its link, both font notices and required terms, and check the linked Go dependencies.",
+      "decision": "blocked"
+    },
+    "branding": {
+      "source": "pkgs/gabe-shortcut/{portrait,landscape}.png and cmd/gabe-control/icon.png, rasterised icon based on pages/icon.svg.",
+      "licence": "BlueOak-1.0.0 covers project software. Artwork provenance and trademark clearance require separate confirmation.",
+      "evidence": "pkgs/gabe-shortcut/default.nix ships the three PNGs. cmd/gabe-control/main.go also embeds the icon. pages/icon.svg and pages/og.png are site files, not runtime assets.",
+      "obligations": "Confirm original artwork rights and branding before use. Include LICENSE or https://blueoakcouncil.org/license/1.0.0 and do not suggest Valve endorsement.",
+      "decision": "blocked"
+    },
+    "assets": {
+      "source": "NixOS icons 2025-06-28, hicolor 0.18, KDE Breeze and Oxygen icons 6.32.0 where present, sound-theme-freedesktop 0.8.",
+      "licence": "Nix snowflakes CC BY 4.0. Freedesktop sounds include CC BY, CC BY-SA and GPL. Other artwork terms vary.",
+      "evidence": "The sound output omits upstream CREDITS. See the assets inventory for icon, documentation, sound and toolkit outputs in both closures.",
+      "obligations": "Restore attribution and applicable licences, meet share-alike and source terms, and check the remaining assets individually.",
+      "decision": "blocked"
+    },
+    "installer": {
+      "source": "nixos/installer/default.nix and nixos/modules/image.nix with systemd 262.2 from the locked nixpkgs.",
+      "licence": "BlueOak-1.0.0 for project code. systemd includes LGPL-2.1-or-later and components under other terms.",
+      "evidence": "installerPayload lists systemd-boot, the console unified kernel image and its SquashFS store. The installer also boots its own kernel and store.",
+      "obligations": "Include notices and corresponding source for the boot files and installer closure. Apply every console restriction to the embedded payload too.",
+      "decision": "blocked"
+    },
+    "runtime": {
+      "source": "Both exact Nix store inventories under closures, including the installer, linked dependencies and generated files.",
+      "licence": "Mixed or unverified. Nix package metadata is not permission to redistribute.",
+      "evidence": "The named records cover specific findings only. No complete source and notice bundle or review of the remaining files is available.",
+      "obligations": "Review all remaining outputs, embedded dependencies, patches and assets. Provide required notices, licences and corresponding sources before any redistribution.",
+      "decision": "blocked"
+    }
+  }
+}

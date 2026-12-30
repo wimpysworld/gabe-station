@@ -58,6 +58,67 @@
         vm-installer = installerFor self.nixosConfigurations.vm;
       };
 
+      lib.buildRelease =
+        {
+          board,
+          channel,
+          version,
+          url,
+          keyring,
+        }:
+        assert builtins.elem board [
+          "vm"
+          "bc250"
+        ];
+        assert builtins.elem channel [
+          "development"
+          "testing"
+          "stable"
+        ];
+        # The installer_ prefix leaves 26 characters in the GPT partition label.
+        assert builtins.match "[0-9][a-zA-Z0-9.-]{0,25}" version != null;
+        assert builtins.match "https?://[^/@[:space:]]+(/[^[:space:]]*)?" url != null;
+        assert builtins.isPath keyring && builtins.readFileType keyring == "regular";
+        assert builtins.hashFile "sha256" keyring != builtins.hashString "sha256" "";
+        let
+          public = builtins.path {
+            path = keyring;
+            name = "public.gpg";
+          };
+          console = self.nixosConfigurations.${board}.extendModules {
+            modules = [
+              {
+                system.image.version = version;
+                gabeStation.update = {
+                  enable = true;
+                  inherit channel url;
+                  keyring = public;
+                };
+              }
+            ];
+          };
+          installer = installerFor console;
+          image = { config, ... }: "${config.system.build.image}/${config.image.filePath}";
+        in
+        linuxPkgs.linkFarm "gabe-station-${board}-${channel}-${version}" {
+          "disk.raw.zst" = image console;
+          "installer.raw.zst" = image installer;
+          inherit (console.config.system.build) release;
+          system = console.config.system.build.toplevel;
+          installer = installer.config.system.build.toplevel;
+          "public.gpg" = public;
+          "identity.json" = builtins.toFile "identity.json" (
+            builtins.toJSON {
+              inherit
+                board
+                channel
+                version
+                url
+                ;
+            }
+          );
+        };
+
       apps.x86_64-linux.vm = {
         type = "app";
         program = nixpkgs.lib.getExe (vmRunner self.nixosConfigurations.vm);

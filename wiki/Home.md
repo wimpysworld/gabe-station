@@ -3,7 +3,7 @@
 Gabe Station turns an AMD BC-250 board into a Steam console. It starts Steam directly, installs updates beside the running release, and returns to the previous release when a new one fails.
 
 > [!WARNING]
-> The project is in early development. It has run only in a virtual machine, never on a BC-250. Do not install it on a real disk yet. No release and no update feed exist.
+> The project is in early development. It has run only in a virtual machine, never on a BC-250. Do not install it on a real disk yet. There is no public release or update feed.
 
 ## Guides
 

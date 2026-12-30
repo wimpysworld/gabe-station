@@ -6,11 +6,67 @@
 
 ## Trust
 
+Ordinary builds have updates off. There is no public feed, approved production URL or approved public key.
+
 - A feed is one directory with the files from `config.system.build.release`, their `SHA256SUMS`, and its signature `SHA256SUMS.gpg`.
 - Only the keys in `gabeStation.update.keyring` can sign a release. The updater would otherwise also trust the keys of other distributions that `systemd` ships.
 - The signature covers `SHA256SUMS`, which holds the name and the hash of each file. The names contain the board and the channel, so a genuine release for another board or channel never matches.
 - The updater installs only a release that is newer than every complete release on the disk. An old signed list therefore cannot downgrade the console. To go back, use `gabectl rollback`. It starts the previous release from the disk and needs no network.
 - The updater writes no more than the size of the free slot. It publishes nothing if a file does not fit or its hash is wrong.
+
+## Rehearse a private release
+
+Use Nix with flakes and an `x86_64-linux` builder. The commands need Bash, GNU `sort` for version ordering, Python 3.11 or later and GnuPG (`gpg` and `gpgv`). Start a fresh shell at the root of a clean Git checkout. The URL points to the host from QEMU. The commands build and check local files without starting a server.
+
+```bash
+set -e
+work=$(mktemp -d /tmp/gabe.XXXXXXXX)
+for key in old new; do
+  mkdir -m 700 "$work/$key"
+  gpg --no-options --homedir "$work/$key" --batch --passphrase '' \
+    --quick-generate-key "Rehearsal $key" ed25519 sign 1d
+  gpg --no-options --homedir "$work/$key" --export > "$work/$key.gpg"
+done
+cat "$work/old.gpg" "$work/new.gpg" > "$work/both.gpg"
+
+rehearse() {
+  local args=(--board vm --channel development --version "$1"
+    --url http://10.0.2.2:8000 --mirror "$work/mirror" --trust "$work/$2.gpg")
+  python3 -B release/stage.py stage "${args[@]}" --signing-home "$work/$3"
+  python3 -B release/stage.py verify "${args[@]}"
+}
+rehearse 1 old old
+rehearse 2 both old
+rehearse 3 new new
+```
+
+Use only these disposable signing homes. Keep them outside the checkout, Nix store and mirror. Supply a binary public export independently of the mirror. Never trust the mirror's own `public.gpg` to verify it. Use `-B` because Python's bytecode cache can make the checkout dirty between commands.
+
+For a separate rehearsal, replace `vm` with `bc250` or `development` with `testing` or `stable`. Each call uses `lib.buildRelease` to set the feed, trust and version before deriving the installer from the console. Verification uses the same commit, locked inputs, release arguments and public export to check the files against the Nix build.
+
+The example switches the mirror after each release. It does not update a guest. To inspect the overlap before retirement, stop after `rehearse 2 both old`.
+
+### Inspect the mirror
+
+Under `$work/mirror`, both layouts are local directories:
+
+- `r2/<board>/<channel>/<version>/` holds `disk.raw.zst`, `installer.raw.zst`, the unchanged `.store` and `.efi` files and the signed checksums of that pair.
+- `metadata/` inside that directory contains `index.json` (revision, locked inputs, identity, object paths, sizes and hashes), `audit.json` and `public.gpg`. A separate detached signature covers the checksums of these three files.
+- `github/<board>-<channel>-<version>/` copies only the signed metadata. [GitHub requires each asset to be smaller than 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). The compressed BC-250 installer measured 5,943,561,959 bytes, above even the [R2 single-part limit](https://developers.cloudflare.com/r2/platform/limits/). The local layout keeps whole files.
+
+Use increasing integers per board and channel. Staging checks version order with `sort --version-sort` and atomically replaces `r2/<board>/<channel>/current` only after verification. If staging stops after moving the feed but before switching `current`, repeat the same command with unchanged inputs. It verifies and reuses the signatures. If `current` already points to that version, use `verify` instead. Staging rejects equal and older versions.
+
+### Rotate the signing key
+
+Release 1 trusts only the old key. The old key signs release 2, which trusts both keys. Wait for release 2 to start and pass its trial before switching to release 3. The new key signs release 3, which trusts only the new key. A console still on release 1 cannot skip release 2.
+
+To exercise those starts, run `nix build .#checks.x86_64-linux.update --print-build-logs` with KVM. The check uses its own local feeds and substitutes for Steam and Gamescope in QEMU. Release 1 refuses the new signature and release 3 refuses the old one. The private BC-250 build and signature checks do not test a board.
+
+### What blocks redistribution
+
+`stage` and `verify` exit zero for a verified **private** release even when they print `Redistribution blocked`. Read `metadata/audit.json` for both runtime closures, the installer payload and the obligations in [licences.json](../release/licences.json). For a Nix build directory with the `system` and `installer` roots, `python3 -B release/audit.py BUILD` prints the report and exits 1 for unresolved rights. Missing or stale evidence, unexpected compatibility tools or signs of Steam account data fail the inventory and stop staging.
+
+Keep both builds private. The BC-250 bootstrap contains the Steam client, not just a launcher. Distribution rights remain unresolved for the client, Valve artwork, Steam Deck firmware and modified Renesas tools. The Linux firmware collection lacks notices and has unresolved source obligations. The VM uses substitutes, but both builds still need a review of sources, notices and assets. The reviewed builds contain no Proton payload.
 
 ## Slot identity
 

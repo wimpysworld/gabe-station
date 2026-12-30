@@ -3,11 +3,28 @@
   keys,
   one,
   pkgs,
+  releases,
   run,
   two,
   ...
 }:
 let
+  # The key that release 1 refuses becomes the replacement signing key.
+  replacement = pkgs.runCommand "replacement.gpg" { nativeBuildInputs = [ pkgs.gnupg ]; } ''
+    cp -r ${keys}/wrong key
+    chmod -R u=rwX,go= key
+    GNUPGHOME=$PWD/key gpg --batch --export > $out
+  '';
+  overlap = pkgs.concatText "overlap.gpg" [
+    keys.public
+    replacement
+  ];
+  withKeyring =
+    release: keyring:
+    (release.extendModules {
+      modules = [ { gabeStation.update.keyring = pkgs.lib.mkForce keyring; } ];
+    }).config.system.build.release;
+
   probe = ''
     systemctl start network-online.target
 
@@ -25,17 +42,20 @@ let
       echo "request: $1 $2: $state"
       [ "$state" = "$3" ] || fail "$2 gave '$state' instead of '$3'"
     }
-    # reject <feed> <expected state>
+    # reject <feed> <expected state> [<expected boot entries>]
     reject() {
       request stage "$1" "$2"
-      [ "$(published)" = gabe-station_1.efi ] || fail "$1 published $(published)"
+      [ "$(published)" = "''${3-gabe-station_1.efi}" ] || fail "$1 published $(published)"
+    }
+    confirmed() {
+      timeout 200 sh -c 'until systemctl is-active --quiet systemd-bless-boot; do sleep 1; done'
     }
 
     rejects_then_stages() {
       reject missing offline
       reject unsigned refused
-      reject wrong-key refused
       reject other-board "current 1"
+      reject other-channel "current 1"
       reject older "current 1"
       reject damaged "failed 2"
 
@@ -62,11 +82,13 @@ run {
   script = ''
     cp -r ${keys} keys
     chmod -R u=rwX,go= keys
+    export PYTHONPATH=${../release}
+    python3 ${./release.py} "$PWD/keys"
     # sign <feed> <key>
     sign() { GNUPGHOME=$PWD/keys/$2 gpg --batch --detach-sign --output "feeds/$1/SHA256SUMS.gpg" "feeds/$1/SHA256SUMS"; }
     sums() { (cd "feeds/$1" && sha256sum ${name}* > SHA256SUMS); }
 
-    mkdir -p feeds/{good,unsigned,wrong-key,other-board,older,newer,damaged}
+    mkdir -p feeds/{good,unsigned,wrong-key,other-board,other-channel,older,newer,damaged}
     ln -s ${two.config.system.build.release}/* feeds/good/
     sums good
     cp -P feeds/good/* feeds/unsigned/
@@ -74,16 +96,19 @@ run {
     sign good good
     sign wrong-key wrong
 
-    # A signed list for another board, which a mirror serves to this one.
+    # Genuine lists that a mirror serves to the wrong board or channel.
     for part in store efi; do
       ln -s ../good/${name}_2.$part feeds/other-board/gabe-station-bc250-stable_2.$part
+      ln -s ../good/${name}_2.$part feeds/other-channel/gabe-station-vm-testing_2.$part
     done
-    (cd feeds/other-board && sha256sum *.* > SHA256SUMS)
-    sign other-board good
+    for feed in other-board other-channel; do
+      (cd "feeds/$feed" && sha256sum *.* > SHA256SUMS)
+      sign "$feed" good
+    done
 
     for part in store efi; do
       echo old > feeds/older/${name}_0.9.$part
-      echo new > feeds/newer/${name}_3.$part
+      echo new > feeds/newer/${name}_4.$part
     done
     sums older
     sums newer
@@ -121,5 +146,29 @@ run {
     echo "size=200M" | sfdisk --quiet --no-reread -N 3 small/disk.raw
     start small too-small 'reject good "failed 2"'
     completed too-small
+
+    # Only this disk runs the releases with different keyrings.
+    python3 - <<'PY'
+    from pathlib import Path
+    from stage import write_feed
+
+    feeds = Path.cwd() / "feeds"
+    keys = Path.cwd() / "keys"
+    write_feed(Path("${withKeyring two overlap}"), feeds / "overlap", "vm", "stable", "2", keys / "good")
+    write_feed(Path("${withKeyring (builtins.elemAt releases 2) replacement}"), feeds / "replacement", "vm", "stable", "3", keys / "wrong")
+    PY
+
+    new_disk rotation
+    start rotation original 'reject wrong-key refused; request stage overlap "staged 2"'
+    completed original
+    expect original "session started: release 1"
+
+    start rotation overlap 'confirmed; request check newer "available 4"; request stage replacement "staged 3"'
+    completed overlap
+    expect overlap "session started: release 2"
+
+    start rotation replacement 'confirmed; request check replacement "current 3"; reject newer refused "gabe-station_2.efi gabe-station_3.efi"'
+    completed replacement
+    expect replacement "session started: release 3"
   '';
 }
