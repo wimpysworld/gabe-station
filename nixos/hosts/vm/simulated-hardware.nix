@@ -20,6 +20,7 @@ let
   };
 in
 {
+  boot.kernelModules = [ "qemu_fw_cfg" ];
   systemd.tmpfiles.rules = [ "C /run/simulated-sensors.json 0644 root root - ${sensors}" ];
 
   gabeStation.hardware = {

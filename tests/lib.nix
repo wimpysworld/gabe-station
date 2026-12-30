@@ -84,6 +84,13 @@ let
             script = "true";
           };
 
+          # Only the service check holds the load across the planned restart.
+          systemd.services.gabe-station-profile.preStart = ''
+            if [ -e /sys/firmware/qemu_fw_cfg/by_name/opt/hold/raw ]; then
+              touch /run/simulated-load-hold
+            fi
+          '';
+
           systemd.services.probe = {
             wantedBy = [ "multi-user.target" ];
             after = [ "greetd.service" ];

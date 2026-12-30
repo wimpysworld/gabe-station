@@ -13,6 +13,7 @@ sysupdate() { "$SYSUPDATE" --definitions=/etc/gabe-station/update/all "$@"; }
 # Only one request can run at a time.
 exec {lock}> "$runtime/lock"
 flock "$lock"
+if [ -n "${QUALIFICATION_FREE:-}" ]; then "$QUALIFICATION_FREE"; fi
 finish() {
   save_releases
   # Something stopped the download.

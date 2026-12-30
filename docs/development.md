@@ -22,7 +22,9 @@ nix build .#checks.x86_64-linux.service --print-build-logs
 
 The check verifies that the default virtual disk has too little space for the 16 GiB swap file. It then grows the virtual disk to 64 GiB and checks all four memory splits.
 
-The check simulates a stopped fan after the VM restores `balanced`, before the first client connects. It then removes the fan speed reading during a load test after the client disconnects. In both cases the VM must restore `safe` without a client request. These checks do not test a BC-250.
+The check simulates a stopped fan after the VM restores `balanced`, before the first client connects. It then removes the fan speed reading during a load test after the client disconnects. In both cases the VM must restore `safe` without a client request.
+
+The check also follows a profile test through its planned restart. It cuts power during a separate run and checks that the VM starts with `safe` without retrying. It checks the saves and boot entries, then tests a disk on another virtual board, a corrupt record and an incompatible update. These checks do not test a BC-250.
 
 Build the compressed disk image for one host:
 
@@ -48,7 +50,9 @@ The image includes the Control Centre. See [Gaming Mode](gaming-mode.md) for the
 nix run .#vm
 ```
 
-It opens no window. The terminal shows the serial console, and the `vm` host has substitutes for Steam and the compositor. Press `Ctrl-A`, then `X` to stop it. The `.vm` directory keeps the disk, the firmware state and the serial log of the last boot. Delete it to start again from a new image.
+It opens no window. The terminal shows the serial console, and the `vm` host has substitutes for Steam and the compositor. Press `Ctrl-A`, then `X` to stop it. The `.vm` directory keeps the disk, the virtual board UUID, the firmware state and the serial log of the last boot. Delete it to start again from a new image.
+
+If storage refuses both to save a reset and to remove the old permission, stop QEMU and run `nix run .#vm` again. A warm restart keeps the same launch ID and can still start a pending test.
 
 ## Hosts
 

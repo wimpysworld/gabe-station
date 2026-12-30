@@ -27,9 +27,14 @@ writeShellApplication {
     if [ ! -e "$state/firmware.fd" ]; then
       install -m 0644 ${OVMF.fd}/FV/OVMF_VARS.fd "$state/firmware.fd"
     fi
+    if [ ! -e "$state/board-uuid" ]; then
+      cp /proc/sys/kernel/random/uuid "$state/board-uuid"
+    fi
 
     exec qemu-system-x86_64 \
       -machine q35,accel=kvm \
+      -uuid "$(< "$state/board-uuid")" \
+      -fw_cfg "name=opt/gabe-run,string=$(< /proc/sys/kernel/random/uuid)" \
       -cpu host \
       -smp 2 \
       -m 2G \

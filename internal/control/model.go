@@ -82,7 +82,8 @@ func (m *Model) LastPage() Page {
 
 func (m *Model) actions(page Page) []Action {
 	s := m.Status
-	blocked := !m.Online || (s.Job != nil && s.Job.State == station.Running)
+	blocked := !m.Online || (s.Job != nil && s.Job.State == station.Running) ||
+		(s.Qualification != nil && s.Qualification.Busy())
 	switch page {
 	case Updates:
 		restart := "No next release is available."
@@ -108,6 +109,14 @@ func (m *Model) actions(page Page) []Action {
 		var actions []Action
 		for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 			actions = append(actions, Action{"SetProfile", name, "Apply profile: " + name, s.Profiles[name], locked || (fault && name != "safe")})
+		}
+		if s.Qualification != nil {
+			description := "Restart and keep balanced if it passes a simulated load test."
+			releaseChange := s.Next == "" || s.Next != s.Release
+			if releaseChange {
+				description = "The next start must use the running release."
+			}
+			actions = append(actions, Action{"Qualify", "confirm", "Qualify profile: balanced", description, locked || fault || releaseChange})
 		}
 		for _, name := range slices.Sorted(maps.Keys(s.Tests)) {
 			actions = append(actions, Action{"RunTest", name, "Run test: " + name, s.Tests[name], locked || fault})
