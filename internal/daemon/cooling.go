@@ -4,25 +4,59 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 
 	"github.com/wimpysworld/gabe-station/internal/station"
 )
 
-// ReadCooling is the VM preflight for both the service and the systemd units.
-func ReadCooling() station.Cooling {
-	data, err := os.ReadFile("/run/simulated-sensors.json")
-	if err != nil {
-		return station.Cooling{Reason: "sensors missing"}
-	}
-	return assessCooling(data)
+type topology struct {
+	CoreMask      int `json:"coreMask"`
+	PhysicalCores int `json:"physicalCores"`
+	SMUBytes      int `json:"smuBytes"`
 }
 
-func assessCooling(data []byte) station.Cooling {
-	var c station.Cooling
+type vmSensors struct {
+	station.Cooling
+	topology
+	AfterUnlock       topology `json:"afterUnlock"`
+	EightCoreFirmware bool     `json:"eightCoreFirmware"`
+	Core3Answer       int64    `json:"core3Answer"`
+	Core7Answer       int64    `json:"core7Answer"`
+	CombinedAnswer    int64    `json:"combinedAnswer"`
+	unlocked          bool
+}
+
+func (t topology) active() int {
+	if t.CoreMask == 0x77 && t.PhysicalCores == 6 || t.CoreMask == 0xff && t.PhysicalCores == 8 {
+		return t.PhysicalCores
+	}
+	return 0
+}
+
+// ReadCooling is the VM preflight for both the service and the systemd units.
+func ReadCooling() station.Cooling {
+	return readSensors(readLine(launchID)).Cooling
+}
+
+func readSensors(launch string) vmSensors {
+	marker, err := readPrivate(filepath.Join(filepath.Dir(selectedProfile), eightCoreLaunch), 0)
+	if err != nil || marker != nil && !validID(string(marker)) {
+		return vmSensors{Cooling: station.Cooling{Reason: "invalid CPU state"}}
+	}
+	unlocked := marker != nil && string(marker) == launch
+	data, err := os.ReadFile("/run/simulated-sensors.json")
+	if err != nil {
+		return vmSensors{Cooling: station.Cooling{Reason: "sensors missing"}, unlocked: unlocked}
+	}
+	return assessCooling(data, unlocked)
+}
+
+func assessCooling(data []byte, unlocked bool) vmSensors {
+	var c vmSensors
 	if json.Unmarshal(data, &c) != nil {
-		return station.Cooling{Reason: "invalid sensor data"}
+		return vmSensors{Cooling: station.Cooling{Reason: "invalid sensor data"}, unlocked: unlocked}
 	}
 
 	// Only known labels can appear in status, diagnostics or the journal.
@@ -39,21 +73,41 @@ func assessCooling(data []byte) station.Cooling {
 	c.Governor = known(c.Governor, "factory", "cyan")
 	c.FanOwner = known(c.FanOwner, "firmware", "controller", "both")
 	c.Locked, c.MemoryMiB = false, 0
-	c.Reason = coolingFault(c)
+	c.assess(unlocked)
 	return c
+}
+
+func (s *vmSensors) assess(unlocked bool) {
+	s.unlocked = unlocked
+	if unlocked {
+		s.topology = s.AfterUnlock
+	}
+	// An incompatible SMU table can put plausible numbers at the wrong offsets.
+	switch n := s.active(); {
+	case n == 0 || s.unlocked && n != 8:
+		s.Reason = "unexpected CPU topology"
+	case n == 8 && !s.EightCoreFirmware:
+		s.Reason = "incompatible eight-core firmware"
+	case n == 6 && s.SMUBytes != 116 || n == 8 && s.SMUBytes != 136:
+		s.Reason = "incompatible SMU layout"
+	case s.Board != "BC-250":
+		s.Reason = "unknown board"
+	case s.Firmware != "P3.00":
+		s.Reason = "unknown firmware"
+	case s.Modified == nil:
+		s.Reason = "firmware modifications unknown"
+	case *s.Modified:
+		s.Reason = "modified firmware"
+	default:
+		s.Reason = coolingFault(s.Cooling)
+		return
+	}
+	s.CPUC, s.GPUC = nil, nil
 }
 
 // These limits reject impossible or unsafe VM fixtures. They are not board settings.
 func coolingFault(c station.Cooling) string {
 	switch {
-	case c.Board != "BC-250":
-		return "unknown board"
-	case c.Firmware != "P3.00":
-		return "unknown firmware"
-	case c.Modified == nil:
-		return "firmware modifications unknown"
-	case *c.Modified:
-		return "modified firmware"
 	case c.FrequencyFix != "image":
 		return "incompatible frequency fix"
 	case c.IdleFix != "image":
@@ -87,11 +141,7 @@ func coolingFault(c station.Cooling) string {
 	return ""
 }
 
-func (s *service) cooling(profile string, locked error) *station.Cooling {
-	if !s.config.Simulated {
-		return nil
-	}
-	c := ReadCooling()
+func cooling(c station.Cooling, profile string, locked error) *station.Cooling {
 	if profile == safeProfile {
 		c.Governor = "factory"
 	}
@@ -113,9 +163,12 @@ func (s *service) canTune(factory bool) error {
 	if err := s.hardwareIsFree(); err != nil {
 		return err
 	}
-	if s.config.Simulated && !factory {
-		if c := ReadCooling(); c.Reason != "" {
-			return refusal(c.Reason)
+	if j := s.config.Journal(); j != nil && !factory {
+		if j.cpu(j.Status()).PowerOffRequired {
+			return powerOff
+		}
+		if j.sensors.Reason != "" {
+			return refusal(j.sensors.Reason)
 		}
 	}
 	return nil

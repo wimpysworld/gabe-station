@@ -44,7 +44,7 @@ let
     }
     // lib.optionalAttrs simulated {
       driver = "vm-${config.system.image.version}";
-      test = "load-1";
+      test = "load-2";
     }
   );
 
@@ -266,9 +266,10 @@ in
           [ "$(${journal} phase)" = running ]
           [ "$(< /run/simulated-driver)" = balanced ]
           ${checkCooling}
+          ${journal} cores
           ${hardware.tests.load.script}
-          rm -f /run/simulated-load-active
           ${journal} passed
+          rm -f /run/simulated-load-active
           rm -f /run/simulated-qualification
         '';
         postStop = ''

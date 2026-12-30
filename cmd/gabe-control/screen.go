@@ -75,11 +75,26 @@ func (v canvas) header(m *control.Model) {
 	v.label("Gabe Station", 128, 56, 216, 30, 760, white, text.AlignStart)
 	v.box(v.rect(361, 40, 2, 32), 0, rule)
 	v.label("Control Centre", 392, 56, 400, 26, 550, soft, text.AlignStart)
-	status, fg := "Service connected", cyan
+	status, fg, y := "Service connected", cyan, 56
+	cpu := m.Status.CPU
 	if !m.Online {
 		status, fg = "Connecting…", pink
+	} else if cpu != nil && (cpu.PowerOffRequired || m.Page == control.Overview || m.Page == control.Hardware) {
+		active := "unknown"
+		if cpu.Active != 0 {
+			active = fmt.Sprint(cpu.Active)
+		}
+		qualified := "Not qualified for 8 cores"
+		if cpu.Qualified {
+			qualified = "Qualified for 8 cores"
+		}
+		v.label("Active CPU cores: "+active+"   ·   "+qualified, 1224, 39, 630, 21, 620, white, text.AlignEnd)
+		y = 73
+		if cpu.PowerOffRequired {
+			status, fg = "A restart cannot restore six cores. Power off fully to retry.", pink
+		}
 	}
-	v.label(status, 1224, 56, 320, 20, 580, fg, text.AlignEnd)
+	v.label(status, 1224, y, 630, 20, 580, fg, text.AlignEnd)
 }
 
 func (v canvas) navigation(current, last control.Page) {
@@ -285,7 +300,7 @@ func (v canvas) activity(m *control.Model) {
 		case "passed":
 			message = "Qualification passed: " + q.LastPass
 		case "failed":
-			message, fg = "Factory settings   ·   Reason: "+q.Reason, pink
+			message, fg = "Safe profile   ·   Reason: "+q.Reason, pink
 		}
 	case j != nil:
 		name := strings.TrimSpace(j.Operation + " " + j.Argument)
@@ -314,16 +329,17 @@ func (v canvas) activity(m *control.Model) {
 func (v canvas) confirm(a control.Action) {
 	v.box(v.rect(0, 112, 1280, 530), 0, color.RGBA{4, 3, 14, 212})
 	v.box(v.rect(256, 200, 768, 320), 22, panel)
-	v.label(a.Label+"?", 296, 258, 688, 32, 710, white, text.AlignStart)
-	y, confirm := 320, "Confirm"
+	titleY, y, confirm := 258, 320, "Confirm"
 	switch a.Method {
 	case "Rollback":
 		v.label("The updater will skip the rejected release.", 296, 354, 688, 22, 490, soft, text.AlignStart)
 	case "Qualify":
-		y, confirm = 308, "Restart and test"
-		v.label("If the console freezes, turn it off.", 296, 342, 688, 22, 490, soft, text.AlignStart)
-		v.label("Hold Space as you turn it back on, then choose (Safe).", 296, 376, 688, 22, 490, soft, text.AlignStart)
+		titleY, y, confirm = 240, 282, "Restart and test"
+		v.label("The VM keeps balanced only if CPU and memory tests pass.", 296, 314, 688, 22, 490, soft, text.AlignStart)
+		v.label("If the VM hangs, power it off fully. A restart is not enough.", 296, 346, 688, 22, 490, pink, text.AlignStart)
+		v.label("Hold Space as you start it again and choose (Safe).", 296, 378, 688, 22, 490, soft, text.AlignStart)
 	}
+	v.label(a.Label+"?", 296, titleY, 688, 32, 710, white, text.AlignStart)
 	v.label(a.Description, 296, y, 688, 22, 490, soft, text.AlignStart)
 	cancel := v.button(control.ConfirmBounds(v.w, v.h, false), raised)
 	accept := v.button(control.ConfirmBounds(v.w, v.h, true), raised)

@@ -59,6 +59,13 @@ type Cooling struct {
 	Reason       string `json:"reason"`
 }
 
+// CPU distinguishes the physical cores present in the VM from a current pass.
+type CPU struct {
+	Active           int  `json:"active"`
+	Qualified        bool `json:"qualified"`
+	PowerOffRequired bool `json:"powerOffRequired"`
+}
+
 // Qualification reports the VM trial without the identifiers in its journal.
 type Qualification struct {
 	Phase     string `json:"phase"`
@@ -97,6 +104,7 @@ type Status struct {
 	Profiles      map[string]string `json:"profiles"`
 	Tests         map[string]string `json:"tests"`
 	Cooling       *Cooling          `json:"cooling,omitempty"`
+	CPU           *CPU              `json:"cpu,omitempty"`
 	Qualification *Qualification    `json:"qualification,omitempty"`
 	Job           *Job              `json:"job,omitempty"`
 }

@@ -55,6 +55,11 @@ let
       wait_for grep -qx "$1" /run/simulated-driver
       is .profile "$1"
     }
+    cpu() {
+      is .cpu.active "$1"
+      is .cpu.qualified "$2"
+      is .cpu.powerOffRequired "$3"
+    }
     memory_off() {
       [ ! -e /run/simulated-memory ] && ! grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx N "$zswap"
     }
@@ -66,6 +71,7 @@ let
       done
       refused hang player qualify
       grep -q Safe <<< "$answer" || fail "the warning omitted Safe recovery"
+      grep -q "power off" <<< "$answer" || fail "the warning omitted power-off recovery"
       is .qualification.phase idle
       is .job null
       [ ! -e /run/gabe-station/state ] || fail "an unauthorised request changed the state"
@@ -102,6 +108,7 @@ let
       refused "on trial" player test memory-4
       refused "on trial" player qualify --confirm
       driver safe
+      cpu 6 false false
       until [ "$(status .trial)" = false ]; do sleep 1; done
       is .next 2
     }
@@ -116,6 +123,8 @@ let
       [ "$(cat /run/simulated-hardware)" = balanced ] || fail "the profile was not applied"
       refused "no such operation" player profile ../balanced
       answers passed player test load
+      cpu 6 false false
+      is .qualification.phase selected
       touch /run/simulated-instability
       refused failed player test load
 
@@ -169,6 +178,7 @@ let
       [ ! -e "$swap" ] && memory_off || fail "the console allocated swap at boot"
       fan 0
       factory
+      cpu 6 false false
       is .release 1
       is .next 1
       is .profile safe
@@ -226,6 +236,7 @@ let
     qualify() {
       if [ ! -e /home/player/qualifying ]; then
         driver safe
+        cpu 6 false false
         is .qualification.phase failed
         touch /home/player/qualifying
         player qualify --confirm
@@ -238,6 +249,56 @@ let
     passed() {
       wait_for jq -e '.phase == "passed"' "$journal"
       is .qualification.lastPass balanced
+      cpu 8 true false
+    }
+
+    # Both trials use one restart each. The last restart is the player's, not a retry.
+    cores() {
+      if [ -e /home/player/restarted ]; then
+        driver safe
+        cpu 8 false true
+        is .qualification.phase failed
+        is .qualification.reason "CPU and memory failed"
+        is .qualification.attempts 1
+        [ ! -e /run/simulated-load-active ] || fail "the load restarted"
+        refused "power off" player qualify --confirm
+        return
+      fi
+
+      qualify
+      wait_for test -e /run/simulated-load-active
+      cpu 8 false false
+      is .qualification.phase running
+      launch=/storage/system/profiles/eight-core-launch
+      if [ ! -e /home/player/unlocked ]; then
+        rm /run/simulated-load-hold
+        passed
+        stat -c '%i %y' "$launch" > /home/player/unlocked
+        player qualify --confirm
+        sleep infinity
+      fi
+
+      # Eight cores still need a correct result, but must not be unlocked again.
+      stat -c '%i %y' "$launch" | cmp - /home/player/unlocked || fail "unlocked twice"
+      jq '.combinedAnswer = 0' "$sensors" > "$sensors.tmp"
+      mv "$sensors.tmp" "$sensors"
+      rm /run/simulated-load-hold
+      factory
+      cpu 8 false true
+      is .qualification.reason "CPU and memory failed"
+      refused "power off" player qualify --confirm
+      answers safe player profile safe
+      cpu 8 false true
+      touch /home/player/restarted
+      player restart 1
+      sleep infinity
+    }
+
+    cold() {
+      driver safe
+      cpu 6 false false
+      is .qualification.phase failed
+      [ ! -e /run/simulated-load-active ] || fail "the load restarted"
     }
 
     interrupt() {
@@ -265,16 +326,13 @@ let
     }
 
     recovered() {
-      driver safe
-      is .qualification.phase failed
+      cold
       is .qualification.attempts 1
       is .qualification.reason interrupted
-      [ ! -e /run/simulated-load-active ] || fail "the load restarted"
     }
 
     safe_entry() {
-      driver safe
-      is .qualification.phase failed
+      cold
       is .qualification.attempts 0
       refused "safe mode" player qualify --confirm
       refused "safe mode" player profile safe
@@ -324,12 +382,17 @@ run {
     start vm recovered 'recovered; ! ready || fail "Steam started"; rm /home/player/simulated-fault'
     completed recovered
     entries recovered
-    start vm repeated recovered
+    start vm repeated 'recovered; rm /home/player/qualifying'
     completed repeated
     entries repeated
 
+    start vm cores cores -fw_cfg name=opt/hold,string=yes
+    completed cores
+    [ "$(grep -c "session started" cores.log)" = 4 ] || abort cores "unexpected restart count"
+    entries cores
+
     # Stop QEMU before the planned restart and choose Safe with the intent still pending.
-    start vm pending 'player qualify --confirm; sleep infinity' -no-reboot
+    start vm pending 'cold; player qualify --confirm; sleep infinity' -no-reboot
     refuse pending "probe failed"
     echo "default *@safe" > vm/loader.conf
     mcopy -o -i "$(esp vm)" vm/loader.conf ::/loader/loader.conf

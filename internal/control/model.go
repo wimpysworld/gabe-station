@@ -105,16 +105,22 @@ func (m *Model) actions(page Page) []Action {
 		}
 	case Hardware:
 		locked := blocked || s.Trial || (s.Cooling != nil && s.Cooling.Locked)
-		fault := s.Cooling != nil && s.Cooling.Reason != ""
+		powerOff := s.CPU != nil && s.CPU.PowerOffRequired
+		fault := powerOff || (s.Cooling != nil && s.Cooling.Reason != "")
 		var actions []Action
 		for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 			actions = append(actions, Action{"SetProfile", name, "Apply profile: " + name, s.Profiles[name], locked || (fault && name != "safe")})
 		}
 		if s.Qualification != nil {
-			description := "Restart and keep balanced if it passes a simulated load test."
+			description := "Restart once to test eight simulated CPU cores under load."
 			releaseChange := s.Next == "" || s.Next != s.Release
-			if releaseChange {
+			switch {
+			case powerOff:
+				description = "After a full power-off, hold Space at startup and choose (Safe)."
+			case releaseChange:
 				description = "The next start must use the running release."
+			case s.CPU != nil && s.CPU.Active == 6:
+				description = "Restart once to enable eight simulated CPU cores instead of six."
 			}
 			actions = append(actions, Action{"Qualify", "confirm", "Qualify profile: balanced", description, locked || fault || releaseChange})
 		}
