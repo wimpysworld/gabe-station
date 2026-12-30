@@ -36,6 +36,14 @@ The `bc250` system also ran once by hand in QEMU, with the real Steam client and
 - With a network, the client updated itself and showed its sign-in screen. Its interface ran after about 80 seconds.
 - Without a network, its interface ran after about 20 seconds, from the client in the release. Only black pictures were recorded, so what the player sees offline is not known.
 
+## Gaming Mode in the development VM
+
+In a manual test on Wayland, [`just play`](development.md#gaming-mode-in-a-window) opened an SDL window in QEMU. Steam updated and reached the sign-in screen. The tester shut down the guest from that screen without signing in.
+
+Only the `play` host uses Zink for OpenGL over Venus and disables the Gamescope Vulkan layer with `ENABLE_GAMESCOPE_WSI=0`. The QEMU guest profile loads `virtio_gpu` in the initial RAM disk.
+
+Without a base layer, Gamescope can show a black window while Steam updates. Before each client start, `steam-launcher` runs `xprop` on the primary `DISPLAY` from `%t/gamescope-environment`. It sets the root property `GAMESCOPECTRL_BASELAYER_APPID` to `769` so that the updater is visible. Steam takes over the property when its interface starts. Failure to set it does not stop Steam.
+
 ## Comparison
 
 Each session ran on NixOS 26.11 in QEMU with no desktop installed. A substitute client and compositor replaced Steam and Gamescope. Later tests can use the real Gamescope 3.17: `--backend headless` works in QEMU when the player can open `/dev/udmabuf`. Its normal mode needs a graphics processor.
