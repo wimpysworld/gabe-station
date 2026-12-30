@@ -21,7 +21,7 @@
 Gabe Station turns an AMD BC-250, a former mining board with Zen 2 processor cores and RDNA 2 graphics, into a games console for the living room. Turn it on, and Steam starts. There is no desktop to look after, and an update that fails does not leave you with a console that cannot start.
 
 > [!WARNING]
-> Gabe Station is in early development. It has run only in a virtual machine, never on a BC-250, and the image has no drivers for the board yet. There is no release to download. Do not install it on a real disk yet.
+> Gabe Station is in early development. The image builds with the board drivers, but Gabe Station has run only in a virtual machine, never on a BC-250. There is no release to download. Do not install it on a real disk yet.
 
 ## Features
 
