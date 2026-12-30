@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "bc250-nixos": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798329271,
+        "narHash": "sha256-aqn5YztySWhfECumV6ER2oU4WJFyfTAyNALmoOPS4VM=",
+        "owner": "e-tho",
+        "repo": "bc250-nixos",
+        "rev": "d5d2bdb8d43e53a30c1545ad50ecfbdc221fd09e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "e-tho",
+        "repo": "bc250-nixos",
+        "rev": "d5d2bdb8d43e53a30c1545ad50ecfbdc221fd09e",
+        "type": "github"
+      }
+    },
     "jovian": {
       "flake": false,
       "locked": {
@@ -35,6 +52,7 @@
     },
     "root": {
       "inputs": {
+        "bc250-nixos": "bc250-nixos",
         "jovian": "jovian",
         "nixpkgs": "nixpkgs"
       }

@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    bc250-nixos = {
+      url = "github:e-tho/bc250-nixos/d5d2bdb8d43e53a30c1545ad50ecfbdc221fd09e";
+      flake = false;
+    };
     # Only its packages and three of its modules. docs/gaming-mode.md explains which.
     jovian = {
       url = "github:Jovian-Experiments/Jovian-NixOS/b4aac7aebdba55550b1d4b04ccb524b9ed325313";
@@ -14,6 +18,7 @@
     {
       self,
       nixpkgs,
+      bc250-nixos,
       jovian,
       ...
     }:
@@ -47,7 +52,7 @@
     in
     {
       nixosConfigurations = {
-        bc250 = host ./nixos/hosts/bc250;
+        bc250 = host (import ./nixos/hosts/bc250 bc250-nixos);
         bc250-installer = installerFor self.nixosConfigurations.bc250;
         vm = host ./nixos/hosts/vm;
         vm-installer = installerFor self.nixosConfigurations.vm;
@@ -68,6 +73,7 @@
           };
         in
         {
+          bc250 = self.nixosConfigurations.bc250.config.system.build.bc250Check;
           gabe-control = self.packages.x86_64-linux.gabe-control;
           health = import ./tests/health.nix testLib;
           installer = import ./tests/installer.nix testLib;
