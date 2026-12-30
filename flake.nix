@@ -32,8 +32,10 @@
 
       linuxPkgs = import nixpkgs { system = "x86_64-linux"; };
       vmRunner =
+        interactive:
         { config, ... }:
         linuxPkgs.callPackage ./pkgs/vm {
+          inherit interactive;
           image = "${config.system.build.image}/${config.image.filePath}";
         };
       host =
@@ -54,7 +56,8 @@
       nixosConfigurations = {
         bc250 = host (import ./nixos/hosts/bc250 bc250-nixos);
         bc250-installer = installerFor self.nixosConfigurations.bc250;
-        vm = host ./nixos/hosts/vm;
+        vm = host (import ./nixos/hosts/vm false);
+        play = host (import ./nixos/hosts/vm true);
         vm-installer = installerFor self.nixosConfigurations.vm;
       };
 
@@ -121,8 +124,14 @@
 
       apps.x86_64-linux.vm = {
         type = "app";
-        program = nixpkgs.lib.getExe (vmRunner self.nixosConfigurations.vm);
+        program = nixpkgs.lib.getExe (vmRunner false self.nixosConfigurations.vm);
         meta.description = "Boot the virtual machine host in QEMU";
+      };
+
+      apps.x86_64-linux.play = {
+        type = "app";
+        program = nixpkgs.lib.getExe (vmRunner true self.nixosConfigurations.play);
+        meta.description = "Start Steam and Gamescope in a QEMU window";
       };
 
       checks.x86_64-linux =
@@ -130,7 +139,8 @@
           testLib = import ./tests/lib.nix {
             pkgs = linuxPkgs;
             host = self.nixosConfigurations.vm;
-            inherit installerFor vmRunner;
+            inherit installerFor;
+            vmRunner = vmRunner false;
           };
         in
         {

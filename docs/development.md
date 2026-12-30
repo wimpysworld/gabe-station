@@ -34,7 +34,7 @@ Build the compressed disk image for one host:
 nix build .#nixosConfigurations.vm.config.system.build.image
 ```
 
-The `bc250` image contains Steam, which has an unfree licence. The first build compiles the session packages, because no binary cache has them.
+The `bc250` and `play` images contain Steam, which has an unfree licence. The first build compiles the session packages, because no binary cache has them.
 
 Build the full-screen Control Centre separately from the image:
 
@@ -47,6 +47,32 @@ Run `./result/bin/gabe-control` in a graphical session with X11 or XWayland. The
 The image includes the Control Centre. See [Gaming Mode](gaming-mode.md) for the Steam shortcut, the maintenance screen and the checks that need a signed-in client.
 
 ## Run the virtual machine
+
+### Gaming Mode in a window
+
+On `x86_64-linux`, you need access to KVM, a graphical session with PipeWire and a Vulkan driver that works with QEMU's Venus support. The guest uses six virtual CPUs and 8 GiB of memory. On a new disk, expect Steam to download about 1 GB of updates before sign-in.
+
+```sh
+just play
+```
+
+QEMU opens a 1280 × 720 window with the real Steam client and Gamescope on simulated hardware. QEMU provides network address translation and uses PipeWire for audio. Click in the window to capture the keyboard and mouse. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> to release them.
+
+Press <kbd>F1</kbd> to open the Steam menu. To shut down from the sign-in screen, press <kbd>Escape</kbd>, then choose **Power**, **Shutdown** and **Confirm**. Wait for QEMU to exit. Closing the window cuts power to the guest.
+
+Choose **Shutdown** rather than **Sleep** in this VM. In one offline test, the virtual power button suspended the guest at the language screen. After wake-up, QEMU reported that the guest was running but showed "Display output is not active."
+
+Run `just play` again to reuse the disk, firmware and virtual board UUID. They live in `$XDG_STATE_HOME/gabe-station/play`, by default `~/.local/state/gabe-station/play`. The sparse disk grows as you write data, up to 64 GiB. A rebuild does not replace it.
+
+To try a new image without losing your existing saves or settings, choose an unused state directory:
+
+```sh
+XDG_STATE_HOME="$HOME/.local/state/gabe-second" just play
+```
+
+Repeat that command to return to the second console. Plain `just play` still starts the original console.
+
+### Serial console with substitutes
 
 ```sh
 nix run .#vm
@@ -61,10 +87,11 @@ If storage refuses both to save a reset and to remove the old permission, stop Q
 | Host | Target |
 | --- | --- |
 | `vm` | QEMU virtual machine, with substitutes for Steam and the compositor |
+| `play` | QEMU virtual machine, with Steam and Gamescope in a window |
 | `bc250` | AMD BC-250 with AMDGPU, Cyan Skillfish firmware and 32-bit and 64-bit Mesa drivers |
 | `vm-installer`, `bc250-installer` | USB media that installs or repairs that host |
 
-The `vm` and `bc250` hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`. The media in `nixos/installer` has a layout of its own, and writes the layout of the host to the disk that you choose.
+The `vm`, `play` and `bc250` hosts share the settings in `nixos/modules/appliance.nix` and the disk layout in `nixos/modules/image.nix`. The media in `nixos/installer` has a layout of its own, and writes the layout of the host to the disk that you choose.
 
 The BC-250 system and disk image both build. To check both graphics architectures without a GPU and read the build log, run:
 

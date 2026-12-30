@@ -53,7 +53,9 @@ The [wiki](https://github.com/wimpysworld/gabe-station/wiki) has the guides for 
 | [Updates and recovery](https://github.com/wimpysworld/gabe-station/wiki/Updates-and-recovery) | Install a release, understand its trial, and go back to the previous one |
 | [Control with gabectl](https://github.com/wimpysworld/gabe-station/wiki/Control-with-gabectl) | Check, update and diagnose the console from a shell |
 
-You cannot play on it yet, but you can start the system in a virtual machine without a BC-250. [Development](docs/development.md#run-the-virtual-machine) has the steps. Only the VM can [test simulated graphics, eight CPU cores and memory](docs/service.md#hardware) across a restart. If the test fails with eight cores active, stop QEMU. A restart cannot restore six cores.
+To try Gaming Mode without a BC-250, run `just play`. It starts Steam and Gamescope in a QEMU window. For a serial console with substitutes for both, run `nix run .#vm`. The two machines keep separate disks. See [Development](docs/development.md#run-the-virtual-machine) for the host requirements and how to shut down.
+
+Only the virtual machines can [test simulated graphics, eight CPU cores and memory](docs/service.md#hardware) across a restart. If the test fails with eight cores active, stop QEMU. A restart cannot restore six cores.
 
 <!-- tailor:social-sponsors:start -->
 <p align="center">
@@ -74,7 +76,7 @@ Read [Contributing](CONTRIBUTING.md) before you send a change, and [Support](SUP
 
 ## Licence
 
-[Blue Oak Model License 1.0.0](LICENSE) covers the project code. It does not grant permission to redistribute either image. The `bc250` image includes the Steam client. See [what blocks redistribution](docs/updates.md#what-blocks-redistribution).
+[Blue Oak Model License 1.0.0](LICENSE) covers the project code. It does not grant permission to redistribute the images. The `bc250` and `play` images include the Steam client. See [what blocks redistribution](docs/updates.md#what-blocks-redistribution).
 
 Gabe Station is an independent project. It has no connection with Valve, Sony or AMD, and their names and trademarks belong to them.
 
