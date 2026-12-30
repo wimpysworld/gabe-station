@@ -11,7 +11,7 @@ func Scale(w, h int, r image.Rectangle) image.Rectangle {
 }
 
 func MenuBounds(w, h, index int) image.Rectangle {
-	return Scale(w, h, image.Rect(48, 144, 340, 214).Add(image.Pt(0, 80*index)))
+	return Scale(w, h, image.Rect(48, 144, 340, 204).Add(image.Pt(0, 68*index)))
 }
 
 func PanelBounds(w, h int) image.Rectangle {

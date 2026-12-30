@@ -60,6 +60,15 @@ let
       is .cpu.qualified "$2"
       is .cpu.powerOffRequired "$3"
     }
+    graphics() {
+      status '{profile, cpu, qualification, graphics} | @json'
+      is .graphics.active "$1"
+      is .graphics.qualified "$2"
+      is .graphics.recommended "$3"
+      is .graphics.maximum 40
+      is '.graphics.safe.mask | @json' '[7,7,7,7]'
+      is .graphics.excluded '[]'
+    }
     memory_off() {
       [ ! -e /run/simulated-memory ] && ! grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx N "$zswap"
     }
@@ -124,6 +133,7 @@ let
       refused "no such operation" player profile ../balanced
       answers passed player test load
       cpu 6 false false
+      graphics 24 24 24
       is .qualification.phase selected
       touch /run/simulated-instability
       refused failed player test load
@@ -250,24 +260,36 @@ let
       wait_for jq -e '.phase == "passed"' "$journal"
       is .qualification.lastPass balanced
       cpu 8 true false
+      graphics 38 40 38
+      is '.graphics.balanced.mask | @json' '[31,31,31,15]'
+      is '.graphics.performance.mask | @json' '[31,31,31,31]'
+      is '.graphics | .balanced.frameUs < .performance.frameUs and .balanced.frameUs < .safe.frameUs' true
     }
 
     # Both trials use one restart each. The last restart is the player's, not a retry.
-    cores() {
+    combined() {
+      if [ "$1" = graphics ]; then
+        local fault=.graphics.trial.graphics reason="combined graphics failed"
+      else
+        local fault=.combinedAnswer reason="CPU and memory failed"
+      fi
       if [ -e /home/player/restarted ]; then
         driver safe
         cpu 8 false true
+        graphics 24 24 24
         is .qualification.phase failed
-        is .qualification.reason "CPU and memory failed"
+        is .qualification.reason "$reason"
         is .qualification.attempts 1
         [ ! -e /run/simulated-load-active ] || fail "the load restarted"
         refused "power off" player qualify --confirm
+        rm /home/player/{qualifying,unlocked,restarted}
         return
       fi
 
       qualify
       wait_for test -e /run/simulated-load-active
       cpu 8 false false
+      graphics 38 24 24
       is .qualification.phase running
       launch=/storage/system/profiles/eight-core-launch
       if [ ! -e /home/player/unlocked ]; then
@@ -280,12 +302,14 @@ let
 
       # Eight cores still need a correct result, but must not be unlocked again.
       stat -c '%i %y' "$launch" | cmp - /home/player/unlocked || fail "unlocked twice"
-      jq '.combinedAnswer = 0' "$sensors" > "$sensors.tmp"
+      jq "$fault = 0" "$sensors" > "$sensors.tmp"
       mv "$sensors.tmp" "$sensors"
       rm /run/simulated-load-hold
       factory
+      is .profile safe
       cpu 8 false true
-      is .qualification.reason "CPU and memory failed"
+      graphics 24 24 24
+      is .qualification.reason "$reason"
       refused "power off" player qualify --confirm
       answers safe player profile safe
       cpu 8 false true
@@ -297,6 +321,7 @@ let
     cold() {
       driver safe
       cpu 6 false false
+      graphics 24 24 24
       is .qualification.phase failed
       [ ! -e /run/simulated-load-active ] || fail "the load restarted"
     }
@@ -386,14 +411,23 @@ run {
     completed repeated
     entries repeated
 
-    start vm cores cores -fw_cfg name=opt/hold,string=yes
-    completed cores
-    [ "$(grep -c "session started" cores.log)" = 4 ] || abort cores "unexpected restart count"
-    entries cores
+    for fault in cores graphics; do
+      start vm "$fault" "combined $fault" -fw_cfg name=opt/hold,string=yes
+      completed "$fault"
+      [ "$(grep -c "session started" "$fault.log")" = 4 ] || abort "$fault" "unexpected restart count"
+      entries "$fault"
+    done
 
     # Stop QEMU before the planned restart and choose Safe with the intent still pending.
-    start vm pending 'cold; player qualify --confirm; sleep infinity' -no-reboot
+    start vm pending '
+      cold
+      is .qualification.reason "combined graphics failed"
+      is .qualification.attempts 1
+      player qualify --confirm
+      sleep infinity
+    ' -no-reboot
     refuse pending "probe failed"
+    entries pending
     echo "default *@safe" > vm/loader.conf
     mcopy -o -i "$(esp vm)" vm/loader.conf ::/loader/loader.conf
     start vm safe safe_entry

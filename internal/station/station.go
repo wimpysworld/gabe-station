@@ -66,6 +66,33 @@ type CPU struct {
 	PowerOffRequired bool `json:"powerOffRequired"`
 }
 
+// Graphics reports simulated compute unit counts, not physical board settings.
+type Graphics struct {
+	Active      int             `json:"active"`
+	Qualified   int             `json:"qualified"`
+	Recommended int             `json:"recommended"`
+	Maximum     int             `json:"maximum"`
+	Safe        GraphicsProfile `json:"safe"`
+	Balanced    GraphicsProfile `json:"balanced"`
+	Performance GraphicsProfile `json:"performance"`
+	Excluded    []PairExclusion `json:"excluded"`
+}
+
+// GraphicsProfile uses two compute units per mask bit. FrameUS is the sustained frame time in microseconds.
+type GraphicsProfile struct {
+	Mask    [4]int `json:"mask"`
+	CUs     int    `json:"cus"`
+	FrameUS int    `json:"frameUs"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// PairExclusion identifies a failed isolated test by zero-based group and bit.
+type PairExclusion struct {
+	Group  int    `json:"group"`
+	Bit    int    `json:"bit"`
+	Reason string `json:"reason"`
+}
+
 // Qualification reports the VM trial without the identifiers in its journal.
 type Qualification struct {
 	Phase     string `json:"phase"`
@@ -105,6 +132,7 @@ type Status struct {
 	Tests         map[string]string `json:"tests"`
 	Cooling       *Cooling          `json:"cooling,omitempty"`
 	CPU           *CPU              `json:"cpu,omitempty"`
+	Graphics      *Graphics         `json:"graphics,omitempty"`
 	Qualification *Qualification    `json:"qualification,omitempty"`
 	Job           *Job              `json:"job,omitempty"`
 }

@@ -41,8 +41,10 @@ func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebite
 			v.overview(m.Status)
 		case m.Page == control.Hardware:
 			v.label("No profiles or tests available.", 808, 382, 768, 24, 540, soft, text.AlignCenter)
-		case m.Page == control.Cooling:
+		case m.Page == control.Cooling && m.Status.Cooling != nil:
 			v.cooling(m.Status.Cooling)
+		case m.Page == control.Graphics:
+			v.graphics(m.Status)
 		}
 	}
 	v.activity(m)
@@ -79,16 +81,16 @@ func (v canvas) header(m *control.Model) {
 	cpu := m.Status.CPU
 	if !m.Online {
 		status, fg = "Connecting…", pink
-	} else if cpu != nil && (cpu.PowerOffRequired || m.Page == control.Overview || m.Page == control.Hardware) {
+	} else if cpu != nil && (cpu.PowerOffRequired || m.Page == control.Overview || m.Page == control.Hardware || m.Page == control.Graphics) {
 		active := "unknown"
 		if cpu.Active != 0 {
-			active = fmt.Sprint(cpu.Active)
+			active = fmt.Sprintf("%d active", cpu.Active)
 		}
 		qualified := "Not qualified for 8 cores"
 		if cpu.Qualified {
 			qualified = "Qualified for 8 cores"
 		}
-		v.label("Active CPU cores: "+active+"   ·   "+qualified, 1224, 39, 630, 21, 620, white, text.AlignEnd)
+		v.label("Simulated CPU cores: "+active+"   ·   "+qualified, 1224, 39, 630, 21, 620, white, text.AlignEnd)
 		y = 73
 		if cpu.PowerOffRequired {
 			status, fg = "A restart cannot restore six cores. Power off fully to retry.", pink
@@ -101,7 +103,7 @@ func (v canvas) navigation(current, last control.Page) {
 	for page := control.Overview; page <= last; page++ {
 		r := control.MenuBounds(v.w, v.h, int(page))
 		fg := soft
-		y := 179 + int(page)*80
+		y := 174 + int(page)*68
 		if page == current {
 			fg = v.button(r, raised)
 			v.line(306, y-7, 314, y+1, fg)
@@ -204,6 +206,56 @@ func (v canvas) cooling(c *station.Cooling) {
 	v.label(message, 422, 529, 772, 21, 600, fg, text.AlignStart)
 }
 
+func (v canvas) graphics(s station.Status) {
+	g := s.Graphics
+	v.label("Simulated compute units (CUs)", 1224, 166, 600, 20, 570, cyan, text.AlignEnd)
+	for i, item := range [...]struct {
+		title string
+		count int
+	}{
+		{"Active", g.Active},
+		{"Qualified", g.Qualified},
+		{"Recommended", g.Recommended},
+		{"Maximum", g.Maximum},
+	} {
+		x := 422 + i*198
+		v.label(item.title, x, 244, 178, 20, 530, soft, text.AlignStart)
+		v.label(fmt.Sprint(item.count), x, 287, 178, 36, 710, white, text.AlignStart)
+	}
+	for i, item := range [...]struct {
+		name    string
+		profile station.GraphicsProfile
+	}{
+		{"Safe", g.Safe},
+		{"Balanced", g.Balanced},
+		{"Performance", g.Performance},
+	} {
+		y := 326 + i*58
+		v.box(v.rect(422, y, 772, 1), 0, rule)
+		v.label(item.name, 422, y+29, 232, 22, 600, white, text.AlignStart)
+		p := item.profile
+		if p.CUs > 0 {
+			v.label(fmt.Sprintf("%d CUs", p.CUs), 772, y+29, 110, 22, 640, white, text.AlignEnd)
+		}
+		result := cmp.Or(p.Reason, "no frame time")
+		if p.Reason == "" && p.FrameUS > 0 {
+			result = fmt.Sprintf("%g ms per frame", float64(p.FrameUS)/1000)
+		}
+		v.label(result, 1194, y+29, 394, 22, 500, soft, text.AlignEnd)
+	}
+	v.box(v.rect(422, 500, 772, 1), 0, rule)
+	detail := "Shorter frame times are better."
+	switch {
+	case s.CPU != nil && s.CPU.PowerOffRequired:
+		detail = "After a full power-off, hold Space at startup and choose (Safe)."
+	case len(g.Excluded) > 0:
+		detail = fmt.Sprintf("Excluded pairs: %d. See Diagnostics for details.", len(g.Excluded))
+	case g.Safe.FrameUS == 0:
+		detail = "Only a successful test can qualify more compute units."
+	}
+	v.label(detail, 422, 528, 772, 20, 530, soft, text.AlignStart)
+}
+
 func (v canvas) actions(m *control.Model) {
 	var info string
 	colour := cyan
@@ -271,7 +323,7 @@ func (v canvas) activity(m *control.Model) {
 	}
 	j := m.Status.Job
 	q := m.Status.Qualification
-	overview := m.Page == control.Overview && (j == nil || j.State != station.Running)
+	overview := (m.Page == control.Overview || m.Page == control.Graphics) && (j == nil || j.State != station.Running)
 	showQualification := q != nil && q.Phase != "idle" && (q.Busy() || overview || (j == nil && m.Page == control.Hardware))
 	y := 595
 	if m.Err != nil {
@@ -335,7 +387,7 @@ func (v canvas) confirm(a control.Action) {
 		v.label("The updater will skip the rejected release.", 296, 354, 688, 22, 490, soft, text.AlignStart)
 	case "Qualify":
 		titleY, y, confirm = 240, 282, "Restart and test"
-		v.label("The VM keeps balanced only if CPU and memory tests pass.", 296, 314, 688, 22, 490, soft, text.AlignStart)
+		v.label("Test simulated graphics, CPU and memory. Failure restores Safe.", 296, 314, 688, 22, 490, soft, text.AlignStart)
 		v.label("If the VM hangs, power it off fully. A restart is not enough.", 296, 346, 688, 22, 490, pink, text.AlignStart)
 		v.label("Hold Space as you start it again and choose (Safe).", 296, 378, 688, 22, 490, soft, text.AlignStart)
 	}

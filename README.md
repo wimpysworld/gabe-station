@@ -53,7 +53,7 @@ The [wiki](https://github.com/wimpysworld/gabe-station/wiki) has the guides for 
 | [Updates and recovery](https://github.com/wimpysworld/gabe-station/wiki/Updates-and-recovery) | Install a release, understand its trial, and go back to the previous one |
 | [Control with gabectl](https://github.com/wimpysworld/gabe-station/wiki/Control-with-gabectl) | Check, update and diagnose the console from a shell |
 
-You cannot play on it yet, but you can start the system in a virtual machine without a BC-250. [Development](docs/development.md#run-the-virtual-machine) has the steps. Only the VM can [test eight simulated CPU cores and memory](docs/service.md#hardware) across a restart. If the test fails with eight cores active, stop QEMU. A restart cannot restore six cores.
+You cannot play on it yet, but you can start the system in a virtual machine without a BC-250. [Development](docs/development.md#run-the-virtual-machine) has the steps. Only the VM can [test simulated graphics, eight CPU cores and memory](docs/service.md#hardware) across a restart. If the test fails with eight cores active, stop QEMU. A restart cannot restore six cores.
 
 <!-- tailor:social-sponsors:start -->
 <p align="center">

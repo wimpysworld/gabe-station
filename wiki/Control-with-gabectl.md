@@ -24,11 +24,15 @@
 
 `safe` is the only profile for the BC-250 at present. It is the factory setting. Profiles and tests are not available while a release is on trial, or from a `(Safe)` entry in the start menu.
 
-Only the virtual machine can test `balanced`. In the Control Centre, choose **Hardware**, **Qualify profile: balanced**, then **Restart and test**. This has the same effect as `gabectl qualify --confirm`. The next start must use the current release.
+Only the virtual machine can test `balanced`. **If you used an earlier VM image, the new test discards the old result.** In the Control Centre, choose **Hardware**, **Qualify profile: balanced**, then **Restart and test**. This has the same effect as `gabectl qualify --confirm`. The next start must use the current release.
 
-The VM enables two more simulated CPU cores if six are active. It tests all eight cores and memory. On **Overview** or in `gabectl status`, check both the number of active cores and the test result. Eight active cores do not mean that the test passed. Look for **Qualification passed: balanced** or `passed`. Choosing `balanced` by hand shows `selected`, which does not count as a pass.
+The VM enables two more simulated CPU cores if six are active. It tests all eight cores, memory and graphics together. Check **Overview** or `gabectl status` for **Qualification passed: balanced** or `passed`. Choosing `balanced` by hand shows `selected`, which does not count as a pass.
 
-If the test fails, the VM restores `safe` and shows the reason. **If eight cores remain active or the VM freezes, stop QEMU completely.** Neither a restart nor the `safe` profile restores six cores. Hold the space bar as you start QEMU again and choose the entry marked `(Safe)`. This cancels the test. A profile test never uses a release attempt.
+Open **Graphics** or run `gabectl status` to compare simulated compute units (CUs). These results are read-only. **Active** shows how many CUs are in use now. **Qualified** shows the largest count that passed. **Recommended** shows the fastest stable choice. **Maximum** is the hardware limit in the simulation, not a test result.
+
+In the VM, Safe uses the factory 24 CUs. Performance qualifies all 40, but Balanced delivers each frame in 14 ms instead of 15 ms. The VM recommends 38 CUs.
+
+If the combined test fails, the VM immediately restores `safe` with 24 CUs and shows the reason. **If eight cores remain active or the VM freezes, stop QEMU completely.** A restart leaves eight cores unqualified and the VM refuses another test. A fresh QEMU process starts with six cores. Hold the space bar as you start QEMU again and choose the entry marked `(Safe)`. This cancels the test. A profile test never uses a release attempt.
 
 ## Report a fault
 

@@ -44,7 +44,7 @@ let
     }
     // lib.optionalAttrs simulated {
       driver = "vm-${config.system.image.version}";
-      test = "load-2";
+      test = "load-3";
     }
   );
 

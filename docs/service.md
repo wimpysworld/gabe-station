@@ -61,7 +61,7 @@ gabeStation.hardware = {
 
 In the VM, `gabectl profile balanced` selects the profile without qualifying it. Running `gabectl test load` separately does not count as a pass. To test what the simulated driver sees at boot, run `gabectl qualify --confirm`. The service requires normal cooling, no other operation and the same confirmed release for the next start.
 
-The VM replaces the plain profile name in `/storage/system/profiles/selected` with a root-only JSON record (version 1, mode `0600`). **Old VM selections no longer apply.** A plain name, a corrupt record or a mismatch in board UUID, firmware, driver or test revision selects `safe`. The image sets `driver` to `vm-${config.system.image.version}` and `test` to `load-2`. Change the test revision when the load test changes.
+**The VM now uses `load-3`. It discards earlier profile selections and passes.** Start from `safe` and confirm a new test. The VM stores the result in `/storage/system/profiles/selected` (JSON version 1, mode `0600`, root only). A corrupt record or a change to the board UUID, firmware, factory graphics mask, driver or test revision selects `safe`. The image sets `driver` to `vm-${config.system.image.version}`. Change the test revision when the load test changes.
 
 Only the next boot in the same QEMU process can use the recorded consent to start a pending test. The VM records the attempt before it enables cores 3 and 7 or applies `balanced`. If eight cores are already active, it tests them without enabling them again. The driver must see `balanced`. The service checks the known answers for cores 3 and 7 before the load test. After the load, it checks both answers again and verifies the sum across all eight cores and 8 MiB of memory. These checks use simulated results, not measurements from a BC-250.
 
@@ -71,14 +71,19 @@ An interruption, a cooling fault or a failed test restores `safe` without anothe
 
 The VM also reports `cpu.active` (physical cores, or `0` for an unknown topology) and `cpu.qualified` (a current pass with eight active cores and valid readings). When `cpu.powerOffRequired` is true, stop QEMU completely before trying again. A warm restart preserves the simulated core mask.
 
-To replay the checks for incompatible readings and the QEMU test with a wrong combined result, run:
+The VM replays separate simulated boot records for the factory mask, each extra pair of compute units (CUs) and each combined profile. QEMU does not restart for each pair. Each bit stands for two CUs. Every mask must retain all factory bits. The service excludes a pair if the driver misses it, it receives no work, returns a wrong answer or becomes unstable. A combined profile needs its own pass with the CPU and memory. A pass for a larger mask does not qualify a subset.
+
+Open **Graphics** in the Control Centre or read `graphics` in `gabectl status --json`. Both views are read-only. In the default simulation, Safe has 24 CUs at 16 ms per frame. Performance passes with 40 at 15 ms. Balanced wins with 38 at 14 ms. The service recommends extra CUs only when they beat Safe under sustained load.
+
+To reproduce a failure with KVM, run these commands from the repository root:
 
 ```sh
 go test ./internal/daemon -run TestIncompatibleTelemetryCannotStartTrial
-nix build .#checks.x86_64-linux.service --print-build-logs
+out=$(nix build .#checks.x86_64-linux.service --print-build-logs --no-link --print-out-paths)
+grep '"graphics":' "$out/graphics.log" "$out/pending.log"
 ```
 
-The service check expects eight active but unqualified cores after the failure and a warm restart. A fresh QEMU process starts with six.
+In `graphics.log`, the first trial passes. The next trial changes only the graphics answer under combined load. Look for `combined graphics failed`. The VM immediately restores `safe` with 24 CUs. Eight cores remain active but unqualified. A warm restart keeps the warning and the VM refuses a retry. In `pending.log`, a fresh QEMU process starts with six cores and the same failure reason. The check verifies that the boot entries stay unchanged and that the player keeps the test files in their home directory.
 
 In the VM, open **Cooling** in the Control Centre or run `gabectl status --json` and inspect `cooling`. A missing reading is `null`. The `reason` field tells you why the VM refuses `balanced` and the tests. Other hosts omit `cooling`.
 

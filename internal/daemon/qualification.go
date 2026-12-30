@@ -17,6 +17,7 @@ const (
 	launchID        = "/sys/firmware/qemu_fw_cfg/by_name/opt/gabe-run/raw"
 	eightCoreLaunch = "eight-core-launch"
 	powerOff        = refusal("power off before trying again")
+	maxRecordBytes  = 2048
 )
 
 type vmIdentity struct {
@@ -24,16 +25,19 @@ type vmIdentity struct {
 	Firmware string `json:"firmware"`
 	Driver   string `json:"driver"`
 	Test     string `json:"test"`
+	Factory  [4]int `json:"factory"`
 }
 
 type profileRecord struct {
 	station.Qualification
-	Version  int        `json:"version"`
-	Identity vmIdentity `json:"identity"`
-	Consent  bool       `json:"consent"`
-	Unlock   bool       `json:"unlock,omitempty"`
-	Launch   string     `json:"launch,omitempty"`
-	BootID   string     `json:"bootId,omitempty"`
+	Version         int               `json:"version"`
+	Identity        vmIdentity        `json:"identity"`
+	Consent         bool              `json:"consent"`
+	Unlock          bool              `json:"unlock,omitempty"`
+	Launch          string            `json:"launch,omitempty"`
+	BootID          string            `json:"bootId,omitempty"`
+	Graphics        *station.Graphics `json:"graphics,omitempty"`
+	BalancedFrameUS int               `json:"balancedFrameUs,omitempty"`
 }
 
 // Journal binds a VM operation to the current boot. Writers hold the hardware lock.
@@ -57,6 +61,7 @@ func NewJournal(driver, test string) Journal {
 			Firmware: c.Firmware,
 			Driver:   driver,
 			Test:     test,
+			Factory:  c.Graphics.factory(),
 		},
 		sensors: c,
 	}
@@ -72,7 +77,7 @@ func validID(id string) bool {
 }
 
 func (id vmIdentity) valid() bool {
-	return validID(id.Board) && id.Firmware == "P3.00" && revision.MatchString(id.Driver) && revision.MatchString(id.Test)
+	return validID(id.Board) && id.Firmware == "P3.00" && revision.MatchString(id.Driver) && revision.MatchString(id.Test) && id.Factory != [4]int{}
 }
 
 func (r profileRecord) valid() bool {
@@ -98,6 +103,7 @@ func (r profileRecord) valid() bool {
 			return r.Phase == "idle" && r.Attempts == 0
 		case "safe boot", "restart failed", "cooling fault", "profile failed", "load failed",
 			"core 3 failed", "core 7 failed", "CPU and memory failed", "eight cores unavailable",
+			string(combinedGraphicsFailed),
 			"interrupted", "incompatible hardware or image", "invalid record":
 			return r.Phase == "failed"
 		}
@@ -133,11 +139,35 @@ func readPrivate(path string, owner int) ([]byte, error) {
 	if err != nil || info.Mode() != 0o600 || int(info.Sys().(*syscall.Stat_t).Uid) != owner {
 		return nil, invalid
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 1025))
-	if err != nil || len(data) == 0 || len(data) > 1024 {
+	data, err := io.ReadAll(io.LimitReader(file, maxRecordBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxRecordBytes {
 		return nil, invalid
 	}
 	return data, nil
+}
+
+// Rebuild the expected summary before the canonical byte comparison. A change
+// to the evidence must revoke a saved pass, never silently replace it.
+func (r *profileRecord) replay(g graphicsReplay) error {
+	r.Graphics, r.BalancedFrameUS = nil, 0
+	if !r.Consent || r.Attempts == 0 {
+		return nil
+	}
+	if r.Phase == "running" {
+		candidate, err := g.candidate()
+		if err != nil {
+			return err
+		}
+		candidate.Qualified, candidate.Recommended = candidate.Safe.CUs, candidate.Safe.CUs
+		r.Graphics = candidate
+		return nil
+	}
+	result, err := g.evaluate()
+	if err != nil {
+		return err
+	}
+	r.Graphics, r.BalancedFrameUS = result, g.Balanced.FrameUS
+	return nil
 }
 
 func (j Journal) read() (profileRecord, error) {
@@ -153,13 +183,16 @@ func (j Journal) read() (profileRecord, error) {
 	if json.Unmarshal(data, &r) != nil || !r.valid() {
 		return profileRecord{}, invalid
 	}
+	if r.Identity != j.identity && r.Identity != (vmIdentity{}) {
+		return profileRecord{}, refusal("incompatible hardware or image")
+	}
+	if err := r.replay(j.sensors.Graphics); err != nil {
+		return profileRecord{}, err
+	}
 	// Only accept the writer's encoding. This rejects missing, duplicate and unknown fields.
 	canonical, err := json.Marshal(r)
 	if err != nil || !bytes.Equal(canonical, data) {
 		return profileRecord{}, invalid
-	}
-	if r.Identity != j.identity && r.Identity != (vmIdentity{}) {
-		return profileRecord{}, refusal("incompatible hardware or image")
 	}
 	return r, nil
 }
@@ -179,9 +212,15 @@ func (j Journal) save(q station.Qualification) error {
 	if os.Geteuid() != j.owner || !r.valid() {
 		return refusal("invalid qualification change")
 	}
+	if err := r.replay(j.sensors.Graphics); err != nil {
+		return err
+	}
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
+	}
+	if len(data) > maxRecordBytes {
+		return refusal("invalid qualification change")
 	}
 	return writePrivate(j.path, data, !r.Consent || q.Phase == "running" || q.Phase == "applying", r.Consent)
 }
@@ -220,11 +259,15 @@ func writePrivate(path string, data []byte, revoke, grantsConsent bool) (err err
 
 // Status never returns an untrusted profile or a private identifier.
 func (j Journal) Status() station.Qualification {
+	return j.current().Qualification
+}
+
+func (j Journal) current() profileRecord {
 	r, err := j.read()
 	if err != nil {
-		return station.Qualification{Phase: "failed", Candidate: safeProfile, LastPass: safeProfile, Reason: err.Error()}
+		return profileRecord{Qualification: station.Qualification{Phase: "failed", Candidate: safeProfile, LastPass: safeProfile, Reason: err.Error()}}
 	}
-	return r.Qualification
+	return r
 }
 
 func (j Journal) cpu(q station.Qualification) *station.CPU {
@@ -309,6 +352,9 @@ func (j *Journal) Boot() (string, error) {
 		return safeProfile, j.Reset("cooling fault")
 	}
 	if err := j.save(r.Qualification); err != nil {
+		if errors.Is(err, combinedGraphicsFailed) {
+			return safeProfile, j.Reset(err.Error())
+		}
 		return safeProfile, err
 	}
 	if r.Unlock && j.sensors.active() == 6 {
@@ -376,7 +422,11 @@ func (j Journal) Passed() error {
 	if total != 309240004608 || total != j.sensors.CombinedAnswer {
 		return j.fail("CPU and memory failed")
 	}
-	return j.finish(true)
+	err := j.finish(true)
+	if errors.Is(err, combinedGraphicsFailed) {
+		return j.fail(err.Error())
+	}
+	return err
 }
 
 func (j Journal) finish(passed bool) error {

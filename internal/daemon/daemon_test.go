@@ -71,6 +71,8 @@ func TestSensorLabelsStayOutOfDiagnostics(t *testing.T) {
 const nextBoot = "8acc029e-7a5e-4344-be70-10b64c5a1305"
 
 func newJournal(t *testing.T) Journal {
+	sensors := assessCooling([]byte(stock), false)
+	sensors.Graphics = graphicsFixture()
 	return Journal{
 		path:   filepath.Join(t.TempDir(), "selected"),
 		owner:  os.Geteuid(),
@@ -78,9 +80,10 @@ func newJournal(t *testing.T) Journal {
 		boot:   "d0614411-0c34-4461-af82-c5ac59c6288d",
 		identity: vmIdentity{
 			Board:    "3dbc6342-f0a7-433b-aa5b-263e3627b882",
-			Firmware: "P3.00", Driver: "vm-1", Test: "load-2",
+			Firmware: "P3.00", Driver: "vm-1", Test: "load-3",
+			Factory: sensors.Graphics.factory(),
 		},
-		sensors: assessCooling([]byte(stock), false),
+		sensors: sensors,
 	}
 }
 
@@ -104,6 +107,7 @@ func TestIncompatibleTelemetryCannotStartTrial(t *testing.T) {
 		}
 		j.boot = nextBoot
 		j.sensors = assessCooling([]byte(strings.Replace(stock, fault.from, fault.to, 1)), false)
+		j.sensors.Graphics = graphicsFixture()
 		if name, err := j.Boot(); err != nil || name != safeProfile || j.Status().Phase != "failed" {
 			t.Fatalf("accepted %s: %s, %v, %+v", fault.to, name, err, j.Status())
 		}
@@ -180,7 +184,7 @@ func TestInvalidRecordsCannotStartExperiments(t *testing.T) {
 		{"balanced", "../balanced"},
 		{"safe", "unknown"},
 		{"pending", "running"},
-		{"pending", strings.Repeat("x", 1025)},
+		{"pending", strings.Repeat("x", maxRecordBytes+1)},
 		{`"attempts":0`, `"attempts":2`},
 	} {
 		damaged := strings.Replace(string(data), change.from, change.to, 1)
@@ -190,6 +194,75 @@ func TestInvalidRecordsCannotStartExperiments(t *testing.T) {
 		if name, err := j.Boot(); err != nil || name != safeProfile || j.Status().Reason != "invalid record" {
 			t.Fatalf("replacing %q: %s, %v, %+v", change.from, name, err, j.Status())
 		}
+	}
+}
+
+func TestGraphicsPassCannotChangeOnReplay(t *testing.T) {
+	for _, fault := range []string{"mask", "balanced", "performance", "trial"} {
+		t.Run(fault, func(t *testing.T) {
+			j := newJournal(t)
+			if err := j.Start(); err != nil {
+				t.Fatal(err)
+			}
+			j.boot = nextBoot
+			if _, err := j.Boot(); err != nil {
+				t.Fatal(err)
+			}
+			if err := j.Passed(); err != nil {
+				t.Fatal(err)
+			}
+			switch fault {
+			case "mask":
+				r := j.current()
+				r.Graphics.Balanced.Mask = r.Graphics.Performance.Mask
+				data, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(j.path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "balanced":
+				j.sensors.Graphics.Balanced.FrameUS++
+			case "performance":
+				j.sensors.Graphics.Performance.FrameUS++
+			case "trial":
+				j.sensors.Graphics.Trial.FrameUS++
+			}
+			if profile, err := j.Boot(); err != nil || profile != safeProfile || j.Status().Phase != "failed" || !errors.Is(j.Start(), powerOff) {
+				t.Fatalf("replayed inconsistent evidence: %s, %v, %+v", profile, err, j.Status())
+			}
+		})
+	}
+}
+
+func TestAllExclusionsSurviveReplay(t *testing.T) {
+	j := newJournal(t)
+	j.identity.Driver, j.identity.Test = strings.Repeat("d", 64), strings.Repeat("t", 64)
+	g := &j.sensors.Graphics
+	for i := range g.Pairs {
+		g.Pairs[i].Enumerated = nil
+	}
+	g.Safe.FrameUS = 1000000
+	g.Trial = replayBoot(12, g.Factory, 1000000)
+	if err := j.Start(); err != nil {
+		t.Fatal(err)
+	}
+	j.boot = nextBoot
+	if _, err := j.Boot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Passed(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.Boot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Applied(); err != nil {
+		t.Fatal(err)
+	}
+	if r := j.current(); r.Phase != "passed" || r.Graphics.Active != 24 || len(r.Graphics.Excluded) != 8 {
+		t.Fatalf("lost exclusions on replay: %+v", r)
 	}
 }
 
@@ -212,7 +285,7 @@ func TestJournalRequiresPrivateFileAndOwner(t *testing.T) {
 }
 
 func TestMovedOrInterruptedTrialCannotResume(t *testing.T) {
-	for _, fault := range []string{"board", "firmware", "driver", "test", "launch", "same boot", "cooling", "power cut"} {
+	for _, fault := range []string{"board", "firmware", "driver", "test", "factory", "launch", "same boot", "cooling", "power cut"} {
 		t.Run(fault, func(t *testing.T) {
 			j := newJournal(t)
 			if err := j.Start(); err != nil {
@@ -230,6 +303,8 @@ func TestMovedOrInterruptedTrialCannotResume(t *testing.T) {
 				j.identity.Driver = "vm-2"
 			case "test":
 				j.identity.Test = "load-1"
+			case "factory":
+				j.identity.Factory = [4]int{11, 13, 14, 19}
 			case "launch":
 				j.launch = "81d0e49a-1b53-4463-be6e-1970230c8947"
 			case "same boot":
