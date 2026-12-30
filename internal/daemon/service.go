@@ -24,15 +24,17 @@ const (
 	// The boot loader sets this variable when it counts the start, so the release is on trial.
 	countedStart = "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 	safeProfile  = "safe"
+	safeBoot     = refusal("the console runs in safe mode")
 	policyAction = "world.wimpys.gabestation."
 )
 
 // Config is what the image offers. Nix writes it, so a client can only name what is in it.
 type Config struct {
-	Release  string            `json:"release"`
-	Updates  bool              `json:"updates"`
-	Profiles map[string]string `json:"profiles"`
-	Tests    map[string]string `json:"tests"`
+	Release   string            `json:"release"`
+	Updates   bool              `json:"updates"`
+	Simulated bool              `json:"simulated"`
+	Profiles  map[string]string `json:"profiles"`
+	Tests     map[string]string `json:"tests"`
 }
 
 type service struct {
@@ -139,7 +141,8 @@ func (s *service) releases() releases {
 func (s *service) status() station.Status {
 	disk := s.releases()
 	profile := readLine(selectedProfile)
-	if _, ok := s.config.Profiles[profile]; !ok || s.hardwareIsFree() != nil {
+	locked := s.hardwareIsFree()
+	if _, ok := s.config.Profiles[profile]; !ok || locked != nil {
 		profile = safeProfile
 	}
 	return station.Status{
@@ -151,6 +154,7 @@ func (s *service) status() station.Status {
 		Profile:  profile,
 		Profiles: s.config.Profiles,
 		Tests:    s.config.Tests,
+		Cooling:  s.cooling(profile, locked),
 		Job:      s.jobs.snapshot(),
 	}
 }
@@ -238,7 +242,7 @@ func (s *service) Rollback(sender dbus.Sender) (string, *dbus.Error) {
 // SetProfile selects and applies a hardware profile.
 func (s *service) SetProfile(name string, sender dbus.Sender) (string, *dbus.Error) {
 	return s.request(sender, "profile", name, func() error {
-		if err := s.hardwareIsFree(); err != nil {
+		if err := s.canTune(name == safeProfile); err != nil {
 			return err
 		}
 		// The unit saves the choice after it has applied the profile.
@@ -248,7 +252,7 @@ func (s *service) SetProfile(name string, sender dbus.Sender) (string, *dbus.Err
 
 // RunTest runs a hardware test.
 func (s *service) RunTest(name string, sender dbus.Sender) (string, *dbus.Error) {
-	return s.request(sender, "test", name, s.hardwareIsFree)
+	return s.request(sender, "test", name, func() error { return s.canTune(false) })
 }
 
 // hardwareIsFree has the same rules as gabeStation.experiments.
@@ -257,7 +261,7 @@ func (s *service) hardwareIsFree() error {
 		return refusal("this release started on trial, so restart the console after its confirmation")
 	}
 	if slices.Contains(strings.Fields(readLine("/proc/cmdline")), "gabe.safe") {
-		return refusal("the console runs in safe mode")
+		return safeBoot
 	}
 	return nil
 }

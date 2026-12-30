@@ -17,10 +17,11 @@ const (
 	Recovery
 	Hardware
 	Diagnostics
+	Cooling
 )
 
 func (p Page) String() string {
-	return [...]string{"Overview", "Updates", "Recovery", "Hardware", "Diagnostics"}[p]
+	return [...]string{"Overview", "Updates", "Recovery", "Hardware", "Diagnostics", "Cooling"}[p]
 }
 
 type Button int
@@ -72,6 +73,13 @@ func (m *Model) SetConnected(connected bool) {
 	m.Connected = connected
 }
 
+func (m *Model) LastPage() Page {
+	if m.Status.Cooling != nil {
+		return Cooling
+	}
+	return Diagnostics
+}
+
 func (m *Model) actions(page Page) []Action {
 	s := m.Status
 	blocked := !m.Online || (s.Job != nil && s.Job.State == station.Running)
@@ -95,12 +103,14 @@ func (m *Model) actions(page Page) []Action {
 			{"Rollback", s.Previous, "Schedule rollback", rollback, blocked || s.Previous == ""},
 		}
 	case Hardware:
+		locked := blocked || s.Trial || (s.Cooling != nil && s.Cooling.Locked)
+		fault := s.Cooling != nil && s.Cooling.Reason != ""
 		var actions []Action
 		for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-			actions = append(actions, Action{"SetProfile", name, "Apply profile: " + name, s.Profiles[name], blocked || s.Trial})
+			actions = append(actions, Action{"SetProfile", name, "Apply profile: " + name, s.Profiles[name], locked || (fault && name != "safe")})
 		}
 		for _, name := range slices.Sorted(maps.Keys(s.Tests)) {
-			actions = append(actions, Action{"RunTest", name, "Run test: " + name, s.Tests[name], blocked || s.Trial})
+			actions = append(actions, Action{"RunTest", name, "Run test: " + name, s.Tests[name], locked || fault})
 		}
 		return actions
 	}
@@ -108,6 +118,9 @@ func (m *Model) actions(page Page) []Action {
 }
 
 func (m *Model) refreshActions() {
+	if m.Page > m.LastPage() {
+		m.Page, m.Menu = Hardware, true
+	}
 	m.Actions = m.actions(m.Page)
 	m.Focus = max(0, min(m.Focus, len(m.Actions)-1))
 	if m.Confirm != nil && !slices.Contains(m.Actions, *m.Confirm) {
@@ -135,7 +148,7 @@ func (m *Model) Input(button Button) {
 		case Up:
 			m.Page = max(Overview, m.Page-1)
 		case Down:
-			m.Page = min(Diagnostics, m.Page+1)
+			m.Page = min(m.LastPage(), m.Page+1)
 		case Right, Select:
 			m.Menu = false
 			if m.Page == Diagnostics {

@@ -133,6 +133,9 @@ func show(status station.Status) {
 	if status.Update != "" {
 		fmt.Printf("Update:    %s\n", status.Update)
 	}
+	if c := status.Cooling; c != nil && c.Reason != "" {
+		fmt.Printf("Cooling:   %s (simulated)\n", c.Reason)
+	}
 	for _, name := range slices.Sorted(maps.Keys(status.Profiles)) {
 		mark := " "
 		if name == status.Profile {

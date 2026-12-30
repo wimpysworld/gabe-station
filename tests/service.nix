@@ -8,6 +8,10 @@
 }:
 let
   probe = ''
+    sensors=/run/simulated-sensors.json
+    swap=/storage/system/swap/memory
+    zswap=/sys/module/zswap/parameters/enabled
+
     status() { gabectl status --json | jq --raw-output "$1"; }
     # is <query> <expected value>
     is() { [ "$(status "$1")" = "$2" ] || fail "$1 is $(status "$1") instead of $2"; }
@@ -29,6 +33,25 @@ let
       shift
       answer="$("$@")" || fail "$* failed: $answer"
       [ "$(tail --lines 1 <<< "$answer")" = "$expected" ] || fail "$* answered: $answer"
+    }
+    wait_for() {
+      local deadline=$((SECONDS + 15))
+      until "$@"; do
+        if (( SECONDS >= deadline )); then fail "timed out: $*"; return 1; fi
+        sleep 0.1
+      done
+    }
+
+    fan() {
+      jq --argjson rpm "$1" '.fanRPM = $rpm' "$sensors" > "$sensors.tmp"
+      mv "$sensors.tmp" "$sensors"
+    }
+    factory() {
+      wait_for grep -qx safe /run/simulated-hardware
+      wait_for grep -qx safe /storage/system/profiles/selected
+    }
+    memory_off() {
+      [ ! -e /run/simulated-memory ] && ! grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx N "$zswap"
     }
 
     # The player is also the user of this shell, but it has no session at the console.
@@ -64,13 +87,17 @@ let
     trial() {
       is .release 2
       refused "on trial" player profile balanced
+      refused "on trial" player profile safe
       refused "on trial" player test load
+      refused "on trial" player test memory-4
       is .profile safe
       until [ "$(status .trial)" = false ]; do sleep 1; done
       is .next 2
     }
 
     hardware() {
+      refused failed player test memory-4
+      [ ! -e "$swap" ] && memory_off || fail "the comparison changed a small disk"
       answers balanced player profile balanced
       is .profile balanced
       [ "$(cat /run/simulated-hardware)" = balanced ] || fail "the profile was not applied"
@@ -108,13 +135,83 @@ let
       hardware
     }
 
+    compare_memory() {
+      (set -C; echo unrelated > "$swap")
+      refused failed player test memory-4
+      cmp "$swap" <<< unrelated && rm "$swap" || fail "the comparison changed an unrelated file"
+
+      for split in "512-dynamic 512" "4 4096" "6 6144" "8 8192"; do
+        set -- $split
+        answers passed player test "memory-$1"
+        is .cooling.memoryMiB "$2"
+        grep -qx "$2" /run/simulated-memory || fail "wrong memory split"
+        grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx Y "$zswap" || fail "swap or zswap is off"
+      done
+      [ "$(stat -c '%a %s' "$swap")" = "600 17179869184" ] || fail "wrong swap mode or size"
+    }
+
     offline() {
+      # Lose cooling after the saved profile takes effect, before any client connects.
+      wait_for grep -qx balanced /run/simulated-hardware
+      [ ! -e "$swap" ] && memory_off || fail "the console allocated swap at boot"
+      fan 0
+      factory
       is .release 1
       is .next 1
-      is .profile balanced
-      [ "$(cat /run/simulated-hardware)" = balanced ] || fail "the saved profile was not applied"
+      is .profile safe
+      is .cooling.reason "fan stopped"
+      refused "fan stopped" player profile balanced
       refused offline player check
       is .update offline
+
+      wait_for test ! -e /run/simulated-experiment
+      fan 1800
+      answers balanced player profile balanced
+      is .cooling.reason ""
+      compare_memory
+      grep -qx balanced /run/simulated-hardware || fail "the profile was not restored"
+
+      touch /run/simulated-load-hold
+      gabectl test load > /dev/null &
+      client=$!
+      wait_for test -e /run/simulated-load-active
+      kill "$client"
+      wait "$client" || true
+      [ -e /run/simulated-load-active ] || fail "the load stopped with its client"
+
+      # Keep the monitor retrying the reset while the player requests another job.
+      reset=gabe-station-memory-reset.service
+      dropin=/run/systemd/system/$reset.d
+      mkdir -p "$dropin"
+      printf '%s\n' '[Service]' 'ExecStartPre=/run/current-system/sw/bin/false' > "$dropin/fail.conf"
+      systemctl daemon-reload
+      fan null
+      factory
+      wait_for test ! -e /run/simulated-load-active
+      wait_for jq -e '.argument == "load" and .state == "failed"' /run/gabe-station/job.json
+      is .job.state failed
+      is .cooling.reason "fan speed missing"
+      is .cooling.fanRPM null
+      wait_for systemctl is-failed --quiet "$reset"
+      is .cooling.memoryMiB 8192
+      refused safe timeout 15 gabectl profile safe
+      is .job.state failed
+      refused offline timeout 15 gabectl check
+      fan 1800
+      refused balanced timeout 15 gabectl profile balanced
+      is .profile safe
+
+      rm "$dropin/fail.conf"
+      systemctl daemon-reload
+      wait_for memory_off
+      [ -e "$swap" ] || fail "the reset removed the swap file"
+      is .cooling.memoryMiB 0
+    }
+
+    safe_entry() {
+      refused "safe mode" player profile safe
+      refused "safe mode" player test memory-4
+      memory_off || fail "the safe entry activated the comparison"
     }
   '';
   name = "gabe-station-vm-stable";
@@ -142,7 +239,13 @@ run {
     [ "$(grep -o "phase: release ." story.log | tr '\n' ' ')" = "phase: release 1 phase: release 2 phase: release 1 " ] || abort story "did not restart into 2 and back into 1"
     [ "$(grep -c "sent /good/.*store" server.log)" = 1 ] || abort story "downloaded the release more than once"
 
+    truncate --size 64G vm/disk.raw
     start vm offline offline -nic none
     completed offline
+
+    echo "default *@safe" > vm/loader.conf
+    mcopy -o -i "$(esp vm)" vm/loader.conf ::/loader/loader.conf
+    start vm safe safe_entry
+    completed safe
   '';
 }

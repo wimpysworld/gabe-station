@@ -12,7 +12,13 @@ import (
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) != 2 {
-		log.Fatal("usage: gabe-stationd <configuration file>")
+		log.Fatal("usage: gabe-stationd <configuration file> | --check-cooling")
+	}
+	if os.Args[1] == "--check-cooling" {
+		if c := daemon.ReadCooling(); c.Reason != "" {
+			log.Fatal(c.Reason)
+		}
+		return
 	}
 	data, err := os.ReadFile(os.Args[1])
 	if err != nil {

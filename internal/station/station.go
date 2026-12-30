@@ -37,6 +37,28 @@ type Job struct {
 	Result   string `json:"result,omitempty"`
 }
 
+// Cooling reports simulated board evidence and readings. A nil reading is unavailable.
+type Cooling struct {
+	Board        string `json:"board"`
+	Firmware     string `json:"firmware"`
+	Modified     *bool  `json:"modified"`
+	FrequencyFix string `json:"frequencyFix"`
+	IdleFix      string `json:"idleFix"`
+	Governor     string `json:"governor"`
+	FanOwner     string `json:"fanOwner"`
+	FanRPM       *int   `json:"fanRPM"`
+	CPUC         *int   `json:"cpuC"`
+	GPUC         *int   `json:"gpuC"`
+	CPUMHz       *int   `json:"cpuMHz"`
+	GPUMHz       *int   `json:"gpuMHz"`
+	Utilisation  *int   `json:"utilisation"`
+	PowerW       *int   `json:"powerW"`
+	Throttled    *bool  `json:"throttled"`
+	MemoryMiB    int    `json:"memoryMiB"`
+	Locked       bool   `json:"locked"`
+	Reason       string `json:"reason"`
+}
+
 // Status is what the console knows without a network.
 type Status struct {
 	// Release runs now, Next starts after a restart, and Previous is the target of a rollback.
@@ -50,6 +72,7 @@ type Status struct {
 	Profile  string            `json:"profile"`
 	Profiles map[string]string `json:"profiles"`
 	Tests    map[string]string `json:"tests"`
+	Cooling  *Cooling          `json:"cooling,omitempty"`
 	Job      *Job              `json:"job,omitempty"`
 }
 

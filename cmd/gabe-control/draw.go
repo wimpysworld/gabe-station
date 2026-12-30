@@ -151,5 +151,13 @@ func (v canvas) icon(page control.Page, x, y int, fg color.RGBA) {
 		stroke(-3, -12, 4, 12)
 		stroke(4, 12, 9, -1)
 		stroke(8, 0, 16, 0)
+	case control.Cooling:
+		p := v.rect(x-3, y+8, 0, 0).Min
+		vector.StrokeCircle(v.dst, float32(p.X), float32(p.Y), float32(6*v.scale), float32(2.6*v.scale), fg, true)
+		stroke(-7, 3, -7, -13)
+		stroke(-8, -13, 2, -13)
+		stroke(1, -13, 1, 3)
+		stroke(6, -10, 12, -10)
+		stroke(6, -4, 10, -4)
 	}
 }
