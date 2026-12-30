@@ -1,7 +1,7 @@
 # Updates and recovery
 
 > [!NOTE]
-> No update feed exists yet, so updates are turned off in the images that you can build.
+> There is no public update feed. Ordinary builds have updates turned off. Developers have tested signed updates in a virtual machine with a private feed.
 
 The console keeps two releases. An update goes beside the running release, so you can play while it downloads. Games, saves and settings belong to neither release, and an update does not change them.
 

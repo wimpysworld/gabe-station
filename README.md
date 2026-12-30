@@ -34,7 +34,7 @@ Gabe Station turns an AMD BC-250, a former mining board with Zen 2 processor cor
 - **Updates and diagnostics:** update from Steam Settings, or use `gabectl` for updates, rollbacks and fault reports.
 - **Built from source with NixOS:** one flake describes the whole image, and tests start it in a virtual machine for each change.
 
-No update feed exists yet, so updates are turned off in the images that you can build.
+There is no public update feed. Ordinary builds have updates turned off. Developers can [rehearse signed updates on a private mirror](docs/updates.md#rehearse-a-private-release).
 
 <!-- tailor:social-stats:start -->
 <p align="center">
@@ -74,7 +74,7 @@ Read [Contributing](CONTRIBUTING.md) before you send a change, and [Support](SUP
 
 ## Licence
 
-[Blue Oak Model License 1.0.0](LICENSE). The `bc250` image also contains Steam, which has its own unfree licence.
+[Blue Oak Model License 1.0.0](LICENSE) covers the project code. It does not grant permission to redistribute either image. The `bc250` image includes the Steam client. See [what blocks redistribution](docs/updates.md#what-blocks-redistribution).
 
 Gabe Station is an independent project. It has no connection with Valve, Sony or AMD, and their names and trademarks belong to them.
 
