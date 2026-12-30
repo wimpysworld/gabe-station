@@ -6,6 +6,8 @@ Run `nix develop`, or run `direnv allow` once if you use direnv. Run `just` to l
 
 ## Build
 
+For signed development media, follow the [private rehearsal and first BC-250 session](rehearsal.md). It distinguishes the staged images from the instrumented tests.
+
 You need [Nix](https://nixos.org/download/) with flakes enabled on `x86_64-linux`. You do not need a BC-250.
 
 Check that every host evaluates, and test the system slots, the storage, the updates, the service and the installer in QEMU. This needs KVM:

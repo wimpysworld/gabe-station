@@ -1,19 +1,103 @@
 # Installs and repairs a disk from USB media, and checks that no other disk changes.
 {
   installerFor,
+  keys,
   one,
   pkgs,
+  releases,
   run,
+  two,
   ...
 }:
 let
+  fixtures = ''
+    steam=home/player/.local/share/Steam
+    originals=(home/player/save "$steam/userdata/123/config/account" "$steam/steamapps/compatdata/123/pfx/prefix")
+    pairing=var/lib/bluetooth/pairing
+  '';
   probe = ''
-    if [ ! -e /home/player/save ]; then
-      echo "fixtures written"
-      runuser -u player -- sh -c 'umask 077; echo save > ~/save'
-      (umask 077; echo secret > /var/lib/bluetooth/pairing)
-    fi
-    echo "state: $(stat --format '%a %U' /home/player/save /var/lib/bluetooth/pairing | tr '\n' ' ') $(cat /home/player/save /var/lib/bluetooth/pairing | sha256sum) $(systemd-id128 machine-id)"
+    ${fixtures}
+    feed=http://10.0.2.2:8000
+    wait_for() {
+      local deadline=$((SECONDS + 30))
+      until "$@"; do
+        if (( SECONDS >= deadline )); then fail "timed out: $*"; return 1; fi
+        sleep 0.2
+      done
+    }
+
+    setup() {
+      systemctl start network-online.target
+      curl -fsS "$feed/use/setup"
+      umask 077
+      for path in "''${originals[@]}"; do
+        runuser -u player -- curl -fsS --create-dirs -o "/$path" "$feed/$path"
+      done
+      curl -fsS -o "/$pairing" "$feed/$pairing"
+      echo "download $feed/client" > /home/player/simulated-fault
+      chmod 0644 /home/player/simulated-fault
+      pkill --exact steamwebhelper
+      wait_for test -s "/$steam/installed"
+      wait_for ready
+      runuser -u player -- sh -c 'echo level-two > ~/played'
+    }
+
+    verify() {
+      wait_for ready
+      echo "ready: release $(gabectl status --json | jq -r .release)"
+      echo "machine: $(systemd-id128 machine-id)"
+      size="$(df --output=size --block-size=1G /storage | tail -n 1)"
+      echo "storage: $size GiB"
+      [ "$size" -ge 38 ] || fail "storage did not expand"
+      command -v nix nix-store nix-daemon && fail "a Nix tool is in the system path"
+      ls /nix/store/*/bin/nix 2>/dev/null && fail "a Nix tool is in the store"
+      [ ! -e /nix/var/nix/db ] || fail "a Nix database exists"
+      for unit in nix-daemon.service nix-daemon.socket; do
+        systemctl cat "$unit" 2>/dev/null && fail "$unit exists"
+      done
+      (cd / && sha256sum --strict --check /sys/firmware/qemu_fw_cfg/by_name/opt/sums/raw)
+      for path in "''${originals[@]}" home/player/played; do
+        [ "$(stat -c '%a %U' "/$path")" = "600 player" ] || fail "wrong permissions: $path"
+      done
+      [ "$(stat -c '%a %U' "/$pairing")" = "600 root" ] || fail "wrong pairing permissions"
+      runuser -u player -- grep -qx level-two /home/player/played
+    }
+
+    stage() {
+      systemctl start network-online.target
+      curl -fsS "$feed/use/$1"
+      gabectl stage
+      verify
+    }
+    confirmed() {
+      timeout 200 sh -c 'until systemctl is-active --quiet systemd-bless-boot; do sleep 1; done'
+    }
+
+    recovered() {
+      wait_for grep -qx safe /run/simulated-hardware
+      gabectl status --json | jq -e 'select(.release == "3" and .next == "3" and .previous == "2" and
+        .profile == "safe" and .qualification.phase == "failed" and .qualification.attempts == 1 and
+        .qualification.reason == "CPU and memory failed" and (.cpu.qualified | not)) | .qualification'
+      [ ! -e /run/simulated-load-active ] || fail "the load restarted"
+    }
+
+    qualify() {
+      if [ ! -e /home/player/qualifying ]; then
+        if gabectl qualify; then fail "qualification started without consent"; fi
+        touch /home/player/qualifying
+        gabectl qualify --confirm
+        sleep infinity
+      fi
+      wait_for test -e /run/simulated-load-active
+      gabectl status --json | jq -e '.qualification.phase == "running" and .cpu.active == 8'
+      sensors=/run/simulated-sensors.json
+      jq '.combinedAnswer = 0' "$sensors" > "$sensors.tmp"
+      mv "$sensors.tmp" "$sensors"
+      rm /run/simulated-load-hold
+      recovered
+      gabectl status --json | jq -e '.cpu.powerOffRequired'
+      verify
+    }
   '';
   inherit (installerFor one) config;
   media = "${config.system.build.image}/${config.image.filePath}";
@@ -21,7 +105,10 @@ in
 run {
   name = "installer";
   inherit probe;
-  packages = [ pkgs.python3 ];
+  packages = [
+    pkgs.gnupg
+    pkgs.python3
+  ];
   script = ''
     # disks <directory>: a target with other data, a small disk, and a console to leave alone.
     disks() {
@@ -113,31 +200,96 @@ run {
       unchanged damaged refused bystander target small
     }
 
+    # The guest can download the originals only during setup. Keep both sets of hashes on the host.
+    prepare_feed() {
+      cp -r ${keys}/good key
+      chmod -R u=rwX,go= key
+      PYTHONPATH=${../release} python3 - <<'PY'
+    from pathlib import Path
+    from stage import write_feed
+
+    write_feed(Path("${two.config.system.build.release}"), Path("feeds/2"), "vm", "stable", "2", Path("key"))
+    write_feed(Path("${(builtins.elemAt releases 2).config.system.build.release}"), Path("feeds/3"), "vm", "stable", "3", Path("key"))
+    PY
+      mkdir feeds/setup
+      (
+        cd feeds/setup
+        ${fixtures}
+        for path in "''${originals[@]}" "$pairing"; do
+          mkdir -p "$(dirname "$path")"
+          head -c 1024 /dev/urandom > "$path"
+        done
+        sha256sum "''${originals[@]}" "$pairing"
+        echo client > client
+        sha256sum client | sed "s|  client$|  $steam/installed|"
+        echo level-two | sha256sum | sed 's|  -$|  home/player/played|'
+      ) | tee expected.log
+      python3 ${./feed.py} 8000 2> server.log &
+      server=$!
+    }
+
+    # journey <directory> <log> <release> <step> [<QEMU option>...]
+    journey() {
+      start "$1" "$2" "$4" -fw_cfg name=opt/sums,file=expected.log "''${@:5}"
+      completed "$2"
+      trace "$1" "$2"
+      expect "$2" "ready: release $3"
+      expect "$2" "entry: gabe-station_$3.efi"
+      refuse "$2" "saves written"
+      grep -oE 'machine: [0-9a-f]{32}' "$2.log" | sort -u | cmp - machine || abort "$2" "machine ID changed"
+      sfdisk --json "$1/disk.raw" | jq '.partitiontable.partitions[3] | del(.node)' | cmp - storage || abort "$2" "storage changed"
+    }
+
     installs_and_repairs() {
       disks install
+      prepare_feed
       media install installed "Choice:" 1 "Disk number" @target "Type ERASE" ERASE "press Enter" ""
       unchanged install installed bystander small
 
       mkdir vm
       ln install/target.raw vm/disk.raw
-      start vm first
+      start vm first 'setup; verify' -fw_cfg name=opt/sums,file=expected.log -no-reboot
       completed first
-      expect first "fixtures written"
-      storage="$(sfdisk --json vm/disk.raw | jq --compact-output '.partitiontable.partitions[3]')"
+      expect first "ready: release 1"
+      expect first "saves written"
+      expect server "sent /setup/client"
+      mv feeds/setup originals
+      grep -oE 'machine: [0-9a-f]{32}' first.log > machine
+      sfdisk --json vm/disk.raw | jq '.partitiontable.partitions[3] | del(.node)' > storage
 
-      # Neither slot starts after this damage.
+      journey vm stage-two 1 'verify; stage 2'
+      expect stage-two "staged 2"
+      journey vm stage-three 2 'verify; confirmed; stage 3'
+      expect stage-three "release 2 is confirmed"
+      expect stage-three "staged 3"
+      kill "$server"
+      journey vm confirmed 3 'verify; confirmed' -nic none
+      expect confirmed "release 3 is confirmed"
+      [ "$(sfdisk --part-label vm/disk.raw 2)" = store_3 ]
+      [ "$(sfdisk --part-label vm/disk.raw 3)" = store_2 ]
+      expect confirmed "entry: gabe-station_2.efi"
+
+      journey vm fault 3 'verify; qualify' -nic none -fw_cfg name=opt/hold,string=yes
+      expect fault "gabectl qualify --confirm"
+      journey vm cold 3 'verify; recovered; gabectl status --json | jq -e ".cpu.active == 6"' -nic none
+      for log in fault cold; do
+        diff <(grep '^entry:' confirmed.log) <(grep '^entry:' "$log.log") || abort "$log" "changed boot entries"
+      done
+
+      # QEMU has stopped. Only damage the installed target, never the backup.
+      cp --sparse=always vm/disk.raw backup.raw
+      qemu-img compare -f raw -F raw backup.raw vm/disk.raw || abort cold "backup differs"
+      mkdir restore
+      cp vm/{board-uuid,saves} restore/
+      cp --sparse=always backup.raw restore/disk.raw
+      journey restore restored 3 'verify; recovered' -nic none
+
       for partition in 0 1 2; do
         dd if=/dev/urandom of=vm/disk.raw bs=1M count=8 oflag=seek_bytes seek="$(offset vm $partition)" conv=notrunc status=none
       done
       media install repaired "Choice:" 2 "Disk number" @target "Type REPAIR" REPAIR "press Enter" ""
       unchanged install repaired bystander small
-      [ "$(sfdisk --json vm/disk.raw | jq --compact-output '.partitiontable.partitions[3]')" = "$storage" ] ||
-        abort repaired "changed the storage partition"
-
-      start vm second
-      completed second
-      refuse second "fixtures written"
-      [ "$(grep -o "state: .*" first.log)" = "$(grep -o "state: .*" second.log)" ] || abort second "changed the player data"
+      journey vm offline 1 verify -nic none
     }
 
     cancels & one=$!

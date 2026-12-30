@@ -1,0 +1,274 @@
+# Private rehearsal and first BC-250 session
+
+**BC-250: NOT RUN.** Every physical check below starts at NOT RUN. Only the operator at the bench writes media, installs the image or interrupts power. Use a spare board disk and a test account. This candidate has no public feed. Keep the images private.
+
+## Identify the candidate
+
+Use the private bundle with `mirror/`, `trust/` and `evidence/`. The source for all four development releases is `1545f9e36f114c58ee4e38bafb56730539c3eed1`. These are the **compressed** files in `mirror/r2/bc250/development/0.1.0/`:
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `installer.raw.zst` (USB) | 5944129837 | `4cfc39dd7823468b26f969e9be63b33621e3031b8bf1a607b70cf6acda2f15eb` |
+| `disk.raw.zst` (whole console disk, not USB) | 2960539566 | `c32e141c012097ca7562c0e6665238e7e5c77665cf6f972d97e2c239c0e23777` |
+
+On x86-64 Linux, use Bash, Git, Nix with flakes, Python 3.11+, GNU coreutils, GnuPG, jq and zstd. Start in the **bundle root**. Compare the revision and file records with `mirror/github/bc250-development-0.1.0/index.json`. Check the public exports against these independent pins before trusting any script or image:
+
+```bash
+set -euo pipefail
+bundle=$PWD
+sha256sum --check <<'EOF'
+b54bff6bc856bd8895035b2aa2acd310b70bab25bda85a5cdcf01e7e0d2018e9  trust/bc250.gpg
+68fe891127bc2b84368c009add38516431d54aac29936219c251c8b7caa2e77d  trust/vm.gpg
+EOF
+gpgv --keyring "$bundle/trust/bc250.gpg" evidence/SHA256SUMS.gpg evidence/SHA256SUMS
+sha256sum --check evidence/SHA256SUMS
+```
+
+The board key signs the evidence. Each target has its own disposable key for all its versions. Neither is a production key. Stop on any discrepancy. Never take the trust anchor from the mirror.
+
+## Verify or rebuild
+
+In the same shell, change to a clean clone at the commit that contains this guide and the extended installer test. Keep the checkout and logs outside the mirror. If you have no retained bundle, start here with `set -euo pipefail` and generate fresh keys below.
+
+```bash
+test -z "$(git status --porcelain)"
+tests=$(git rev-parse HEAD)
+work=$(mktemp -d)
+git clone --no-hardlinks . "$work/source"
+cd "$work/source"
+git switch --detach 1545f9e36f114c58ee4e38bafb56730539c3eed1
+sha256sum flake.lock
+```
+
+For the retained candidate, keep `bundle` as above. To make a **different** private set instead, use the following block. Fresh public keys change the images. Record new digests and repeat all tests before using those images. Keep private keys outside the checkout, mirror, evidence and Nix store.
+
+```bash
+bundle=$work/fresh
+mkdir -p "$bundle/trust"
+for board in bc250 vm; do
+  mkdir -m 700 "$work/$board"
+  gpg --no-options --homedir "$work/$board" --batch --pinentry-mode loopback --passphrase '' \
+    --quick-generate-key "Private $board" ed25519 sign 1d
+  gpg --no-options --homedir "$work/$board" --export > "$bundle/trust/$board.gpg"
+done
+```
+
+Run this for either set. Leave `action` at `verify` for retained files. Set it to `stage` once for an empty mirror. Do not run a server.
+
+```bash
+release() {
+  local board=$1 version=$2 host=$3
+  local args=(--board "$board" --channel development --version "$version"
+    --url "http://$host:8000/$board/development/current"
+    --trust "$bundle/trust/$board.gpg" --mirror "$bundle/mirror")
+  if [[ $action == stage ]]; then
+    python3 -B release/stage.py stage "${args[@]}" --signing-home "$work/$board"
+  fi
+  python3 -B release/stage.py verify "${args[@]}"
+}
+action=verify
+release bc250 0.1.0 127.0.0.1
+for version in 1 2 3; do
+  release vm "$version" 10.0.2.2
+done
+```
+
+Require four successful verifications. Each compares the release with its Nix build, checks both signatures and compares both mirror layouts. The top-level feed checksums cover only the EFI and store pair. Use `mirror/github/<board>-development-<version>/index.json` for every size and digest, including disk and USB. Read each adjacent `audit.json`. [Redistribution blockers](updates.md#what-blocks-redistribution) still apply after verification.
+
+For the original bundle with its clean `source/`, run these in a subshell. Require identical rebuilt outputs, rejection of invalid signatures and an audit that still refuses redistribution. Require only `safe` on the board, no simulated driver and no qualification or cooling service. Compare the firmware, kernel and Mesa versions with the board record.
+
+```bash
+(
+  cd "$bundle"
+  bash evidence/reproduce.sh
+  bash evidence/test-signatures.sh
+  bash evidence/check-licences.sh
+  bash evidence/profiles.sh
+)
+```
+
+Keep the revision, lock digest, independent exports, signed indices, audits, commands, exit codes and logs together. Keep signing homes out. Verify the evidence again after transfer.
+
+## Replay in QEMU
+
+For the retained bundle, use KVM, `sfdisk` and `mcopy`. From the candidate checkout run the signed host script with a new output directory:
+
+```bash
+runner=$(nix build --no-link --print-out-paths --impure --expr '
+  let f = builtins.getFlake (toString ./.);
+      p = import f.inputs.nixpkgs {system="x86_64-linux";};
+  in p.callPackage ./pkgs/vm {image="unused";}')
+python3 -u "$bundle/evidence/exact-vm/smoke.py" "$bundle" \
+  "$runner/bin/gabe-station-vm" "$work/replay" |& tee "$work/replay.log"
+```
+
+Check for PASS and compare `install.serial.log` and `offline.serial.log` with the passing EHCI replay in `evidence/exact-vm/replay/`. The logs in `evidence/exact-vm/result/` came from a different runner with intermittent xHCI failures.
+
+The script installs the signed VM 1 USB to a blank 64 GiB file. It checks the EFI and store bytes, grows the disk to 80 GiB and starts it offline without USB. Require the same storage UUID and a larger file system. The VM substitutes for Steam and Gamescope. Reaching a login prompt does not prove gameplay.
+
+For the **instrumented** journey, use the commit that contains this guide and the extended [installer check](../tests/installer.nix). Record both revisions:
+
+```bash
+git switch --detach "$tests"
+git rev-parse HEAD
+out=$(nix build .#checks.x86_64-linux.installer --no-link --print-out-paths --print-build-logs)
+ls "$out"/*.log
+nix flake check --max-jobs 3
+```
+
+Require zero exit codes. Read the logs in `$out` and compare them with `evidence/installer/`:
+
+1. In `first.log`, check storage expansion, the simulated client download and the save. Follow signed updates from 1A to 2B to 3A in `stage-two.log`, `stage-three.log` and `confirmed.log`.
+2. In `fault.log` and `cold.log`, check that a wrong answer restores `safe` without retrying or changing the boot entries.
+3. Check that a separate copy of the verified backup boots release 3 offline in `restored.log`. The test damages both slots and EFI on the stopped original virtual target. In `repaired.log` and `offline.log`, check that USB repair returns to release 1 with the original data, without the backup.
+
+The check uses its own probes, keys and releases. See [updates](updates.md) for fault injection and [the service](service.md#hardware) for simulated readings. Neither the control checks nor [headless Steam](gaming-mode.md) prove controller input or video on a board.
+
+## Prepare the bench (NOT RUN)
+
+1. Record the board revision, stock P3.00 BIOS, factory memory split, cooler, ambient temperature, power supply and limits. Photograph the firmware screen without identifiers. Stop the stock comparison if these differ from the planned configuration. Do not flash firmware or change voltage.
+2. Use only `safe`. The board image leaves experimental writes off. Do not load sensor modules, probe unknown registers, tune the fan, change memory allocation or unlock cores. Keep suspend disabled in Steam's power settings. The image does not enforce this. Supervise the console under load.
+3. Prepare a keyboard, USB controller, wired network, TV, display cable and adapter, external power meter and independent temperature and fan monitoring. Record shutdown limits for this cooler and supply before applying load. Shut down immediately on a stalled fan, missing telemetry or a temperature or power limit breach. Do not wait for recovery if cooling fails. Stop the run on wrong answers, a reset or corruption. Record missing data as unknown, never zero.
+4. Disconnect valuable drives. Bring a spare USB stick, a disposable SSD (64 GiB or larger), a second SSD of identical byte capacity for restore and encrypted backup space. Allow room for the games on both disks. On a Linux workstation run `lsblk -d -o PATH,MODEL,SERIAL,SIZE,TRAN` before and after insertion. Match the physical label and serial number twice. If identification is ambiguous, stop.
+
+### Prepare a separate signed update drill (NOT RUN)
+
+The retained 0.1.0 installer points to loopback and its signing key is gone. For update tests, start a separate [fresh build](#verify-or-rebuild). Generate new keys, define `release` and replace the calls starting at `action=verify` with these. Substitute the build host's fixed IPv4 address on the isolated bench network. Both images embed that address and the same fresh board key.
+
+```bash
+bench=192.168.50.2
+action=stage
+for version in 0.1.0 0.1.1; do
+  release bc250 "$version" "$bench"
+  jq '{revision,url,version,files}' "$bundle/mirror/github/bc250-development-$version/index.json"
+done
+action=verify
+readlink "$bundle/mirror/r2/bc250/development/current"
+```
+
+Require two verified releases and `current` pointing to `0.1.1`. Record both new sets of sizes and digests, not the retained values above. Repeat the media checks below and install the **new 0.1.0** on a spare. Back it up before connecting the board to the isolated network.
+
+Only for this drill, serve the private feed on that interface. Keep the network off the Internet. Do not expose the bundle root or supply credentials.
+
+```bash
+python3 -m http.server 8000 --bind "$bench" --directory "$bundle/mirror/r2"
+```
+
+Expect **Updates** to offer 0.1.1. Stop the server with <kbd>Ctrl</kbd>+<kbd>C</kbd> after staging.
+
+### Make recovery media
+
+Use the verified board installer, not the VM, store or disk image. Check free space for the expanded image. Use a new directory:
+
+```bash
+media=$bundle/mirror/r2/bc250/development/0.1.0
+usbdir=$(mktemp -d)
+zstd -d "$media/installer.raw.zst" -o "$usbdir/installer.raw"
+stat -c %s "$usbdir/installer.raw"
+ls -l /dev/disk/by-id/usb-*
+```
+
+The operator must unmount the stick's partitions and select the **whole spare USB device**, never a partition. The next write erases it. Stop if the expanded image does not fit. Enter its verified persistent path at the prompt:
+
+```bash
+read -r -p 'Spare USB by-id path: ' usb
+[[ $usb == /dev/disk/by-id/usb-* && $usb != *-part* && -b $usb ]]
+lsblk -o PATH,TYPE,MODEL,SERIAL,SIZE,MOUNTPOINTS "$usb"
+```
+
+Only after a final identity check, write and read back the exact byte count:
+
+```bash
+sudo dd if="$usbdir/installer.raw" of="$usb" bs=4M conv=fsync status=progress
+sudo cmp -n "$(stat -c %s "$usbdir/installer.raw")" "$usbdir/installer.raw" "$usb"
+```
+
+Keep this stick for repair. A failed comparison means stop and replace the media.
+
+## Install, play and recover (NOT RUN)
+
+1. Boot the USB in UEFI mode with only the spare SSD attached. Choose **1**. Wait for the media check. Match model, serial and size, then select the SSD number. Press <kbd>Enter</kbd> to cancel at disk selection. Only `ERASE` authorises installation. If the write fails, stop and record the screen. At success remove USB and press <kbd>Enter</kbd>.
+2. Record first boot time and what Steam shows without a network. Try Wi-Fi setup with a compatible adapter before connecting Ethernet. Set the language, sign in with a test account and restart. Check library capacity against the expanded disk. Pair the controller.
+3. Follow the [real client checks](gaming-mode.md#tests-that-need-the-real-client), including signed-in Steam Settings and **Switch to Desktop**. Expect to stay in Gaming Mode. Open **Gabe Station Control Centre** under **Non-Steam**. Use the D-pad and <kbd>A</kbd> to check the release and `safe` profile. Back out with <kbd>B</kbd>.
+4. Test **Diagnostics** before a restart loses the log. Match the kernel, board and BIOS in the report to your notes. Record the time, last action, failed units, warnings and any AMDGPU reset. Review [redactions](service.md#diagnostics) and remove residual identifiers, credentials, chat and account data before sharing.
+5. Install an owned game with offline support. Finish any first-run downloads and create a named local save. Record progress and settings, then quit cleanly. Enter Steam Offline Mode, disconnect the network, shut down and cold boot. Require the same account, controller pairing and save. Play, save again and reopen it offline.
+6. Back up before testing faults. A rollback changes the system, not the shared saves. Repair cannot recover a damaged storage partition.
+
+### Verify a backup and restore it
+
+Shut down cleanly. On a trusted Linux host with automount off, attach the spare disk as the only Gabe Station disk. Identify it again with `lsblk`. Keep all partitions unmounted. Use a fresh directory on a separate encrypted volume with room for the entire disk. The image includes account and pairing secrets.
+
+```bash
+umask 077
+read -r -p 'Spare SSD by-id path: ' spare
+lsblk -o PATH,MODEL,SERIAL,SIZE,MOUNTPOINTS "$spare"
+```
+
+When the source matches, run from that directory:
+
+```bash
+test ! -e baseline.raw
+sudo dd if="$spare" bs=4M status=progress | dd of=baseline.raw bs=4M conv=sparse,excl,fsync
+sudo cmp baseline.raw "$spare"
+sha256sum baseline.raw > baseline.sha256
+```
+
+For a restore drill, disconnect the original. Use a second expendable disk of the same byte size. Recheck the serial and unmount all partitions. The restore overwrites that whole disk. Never attach both copies to a running console because they share partition labels.
+
+```bash
+sha256sum -c baseline.sha256
+read -r -p 'Empty restore disk by-id path: ' restore
+lsblk -o PATH,MODEL,SERIAL,SIZE,MOUNTPOINTS "$restore"
+test "$(sudo blockdev --getsize64 "$restore")" = "$(stat -c %s baseline.raw)"
+```
+
+After confirming the destination, run:
+
+```bash
+sudo dd if=baseline.raw of="$restore" bs=4M conv=fsync status=progress
+sudo cmp baseline.raw "$restore"
+```
+
+Boot the copy offline on the same board. Require the original save, game, settings and controller. Keep the verified backup disconnected.
+
+### Exercise recovery
+
+- On the first installation there is no previous release. Expect an offline check on the retained candidate. Steam can report "up to date" instead. Use the [separate signed pair](#prepare-a-separate-signed-update-drill-not-run) for the following update test.
+- With the separate signed pair, check and stage 0.1.1 in **Updates**, then restart. Verify that 0.1.1 is confirmed. Disconnect the network, choose **Recovery** then **Schedule rollback** and restart. Verify 0.1.0 and reopen the save offline.
+- Restart the same isolated bench server with the same signed 0.1.1. Reconnect the console to the isolated network and check again in **Updates**. Require "Release 0.1.1 rejected". Stop the server and disconnect the console.
+- Hold <kbd>Space</kbd> during boot to select a working release or its `(Safe)` entry.
+- If neither starts, boot the verified USB. Choose **2**, match the installed disk again and type `REPAIR`, never `ERASE`. Remove USB at the prompt and press <kbd>Enter</kbd>. Require the USB release and unchanged player data offline. If storage is missing or the installer refuses the disk, stop. Use the verified backup on a spare, not a fresh installation over the original.
+- No watchdog protects this candidate. On a complete hang with stable cooling, wait five minutes, hold the power button until off and start again. After three counted failures the fourth start must use the previous release. This needs two releases. A pre-kernel hang still needs manual intervention. See [trial rules](updates.md#trial-of-a-new-release).
+
+## Physical acceptance record
+
+Mark each run NOT RUN, PASS or FAIL. Record the date, operator, board alias, image digest, expected result, actual result and evidence file. Stop a failing series and retain the first failure. Do not count skipped tests or combine runs from different builds.
+
+| Check | Initial result | Pass condition |
+| --- | --- | --- |
+| Cold start | NOT RUN | 50 consecutive full power-offs and cold boots to usable Gaming Mode. Record time, save integrity and release each time. |
+| Client and controller | NOT RUN | 20 Gaming Mode to Control Centre round trips and back. Test Steam stable and beta, shortcut artwork and uniqueness, focus, button prompts, unplug, reconnect and Bluetooth pairing across restarts. Test the independent maintenance route with <kbd>C</kbd> after five client failures within 15 minutes. |
+| Display and sound | NOT RUN | Record each TV, port, cable, adapter and receiver. Cycle TV power and change inputs. Check readable text at 720p, 1080p60 and 4K. Verify actual refresh, HDMI audio, variable refresh, HDR and HDMI-CEC on compatible equipment. List unsupported combinations. |
+| Load | NOT RUN | Eight hours continuously mixing CPU, memory, graphics, downloads and games. Check fan response, idle recovery, temperatures and save checksums. No corruption, GPU resets, hangs or unplanned restarts. |
+| Graphics | NOT RUN | Verify 32-bit and 64-bit Vulkan and Gamescope, asynchronous compute correctness, Proton, save and offline return. Record driver and allocation errors. |
+| Recovery | NOT RUN | On a backed-up spare only, interrupt a signed update during download, slot writes and trial on separate runs. Check [expected starts](updates.md#failure-matrix), retry, rollback, repair, pairing and offline saves. Test signed-in Steam Settings on stable and beta, including errors and restart prompts. |
+| Suspend | NOT RUN | Keep suspend disabled until repeated controlled resumes restore display, sound, input, network and the running game without resets or data loss. Record counts and failed peripherals. |
+| Watchdog | NOT RUN | On a later diagnostic build inspect `journalctl --dmesg --grep watchdog` and `wdctl`. Detection alone is not proof. Require three unattended trial resets, fallback on start four and no false reset over eight hours before relying on it. Otherwise keep manual recovery. |
+
+### Compare games (NOT RUN)
+
+Run the stock baseline first. Use owned titles with reproducible scenes, for example Doom Eternal (Vulkan), The Witcher 3 (Direct3D 11 via DXVK) and Cyberpunk 2077 (Direct3D 12 via VKD3D-Proton). Verify the renderer in each run. Warm the shader cache, replay the same route three times and keep the raw frame times. Match cooling, ambient temperature, power limits and settings. Measure wall power with the same meter. If a sensor or frame capture is unavailable, record the gap.
+
+```text
+Run / date / evidence / PASS, FAIL or NOT RUN:
+Board revision / BIOS / image SHA-256 / kernel / Mesa / firmware:
+Profile / active cores / CU mask and count / memory split / driver:
+Cooling / fan RPM / ambient °C / power limit W / meter:
+Steam branch and build / Proton / game build / API / route / duration:
+Resolution / refresh / preset / scaling / frame cap / sync:
+Average FPS / 1% low FPS / frame times ms (median, p95, p99):
+Sustained CPU and GPU MHz / peak temperatures °C / mean and peak W:
+Errors / GPU resets / save comparison / recovery / unsupported devices:
+```
+
+Later comparisons are **NOT RUN**. The stock image exposes no experimental controls. On separately qualified builds, compare dynamic 512 MiB with 4, 6 and 8 GiB splits. Record allocation failures. Compare stock, partial and full unlock results per board, including live versus reboot isolation, individual pairs, combined load and cold recovery. Require correct results, reliable telemetry, persistent consent and rollback without loops. Leave untested combinations off. A VM result or a faster board does not qualify another board.
