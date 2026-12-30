@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,45 @@ import (
 
 	"github.com/wimpysworld/gabe-station/internal/station"
 )
+
+func TestCoolingPreflight(t *testing.T) {
+	const stock = `{"board":"BC-250","firmware":"P3.00","modified":false,
+		"frequencyFix":"image","idleFix":"image","governor":"cyan","fanOwner":"firmware",
+		"fanRPM":1800,"cpuC":50,"gpuC":56}`
+	if c := assessCooling([]byte(stock)); c.Reason != "" {
+		t.Fatalf("stock firmware refused: %s", c.Reason)
+	}
+	for _, fault := range []struct{ from, to, reason string }{
+		{`"BC-250"`, `"unknown"`, "board"},
+		{`"P3.00"`, `"unknown"`, "firmware"},
+		{`"modified":false`, `"modified":true`, "modified"},
+		{`"modified":false,`, "", "modifications unknown"},
+		{`"frequencyFix":"image"`, `"frequencyFix":"firmware"`, "frequency"},
+		{`"idleFix":"image"`, `"idleFix":"firmware"`, "idle"},
+		{`"cyan"`, `"unknown"`, "governor"},
+		{`"fanOwner":"firmware"`, `"fanOwner":"both"`, "fan owners"},
+		{"1800", "0", "fan stopped"},
+		{"1800", "null", "fan speed missing"},
+		{"50,", "-50,", "temperature"},
+		{"56}", "999}", "temperature"},
+		{"56}", "null}", "temperature missing"},
+		{"56}", "", "invalid sensor data"},
+	} {
+		data := strings.Replace(stock, fault.from, fault.to, 1)
+		c := assessCooling([]byte(data))
+		if !strings.Contains(c.Reason, fault.reason) {
+			t.Errorf("replacing %s with %s: got %q, want a refusal about %s", fault.from, fault.to, c.Reason, fault.reason)
+		}
+	}
+}
+
+func TestSensorLabelsStayOutOfDiagnostics(t *testing.T) {
+	c := assessCooling([]byte(`{"board":"private","governor":"private","reason":"private"}`))
+	report, err := json.Marshal(c)
+	if err != nil || strings.Contains(string(report), "private") {
+		t.Fatalf("unsafe diagnostic: %s, %v", report, err)
+	}
+}
 
 // fakeUnits stands in for systemd. A unit runs until the test finishes it.
 type fakeUnits struct {

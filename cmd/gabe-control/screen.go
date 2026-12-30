@@ -22,7 +22,7 @@ func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebite
 	v.scale = float64(v.rect(0, 0, 1280, 720).Dx()) / 1280
 	dst.Fill(ground)
 	v.header(m)
-	v.navigation(m.Page)
+	v.navigation(m.Page, m.LastPage())
 	v.label(m.Page.String(), 392, 166, 540, 38, 730, white, text.AlignStart)
 	if len(m.Actions) > 0 {
 		v.actions(m)
@@ -41,6 +41,8 @@ func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebite
 			v.overview(m.Status)
 		case m.Page == control.Hardware:
 			v.label("No profiles or tests available.", 808, 382, 768, 24, 540, soft, text.AlignCenter)
+		case m.Page == control.Cooling:
+			v.cooling(m.Status.Cooling)
 		}
 	}
 	v.activity(m)
@@ -80,8 +82,8 @@ func (v canvas) header(m *control.Model) {
 	v.label(status, 1224, 56, 320, 20, 580, fg, text.AlignEnd)
 }
 
-func (v canvas) navigation(current control.Page) {
-	for page := control.Overview; page <= control.Diagnostics; page++ {
+func (v canvas) navigation(current, last control.Page) {
+	for page := control.Overview; page <= last; page++ {
 		r := control.MenuBounds(v.w, v.h, int(page))
 		fg := soft
 		y := 179 + int(page)*80
@@ -126,13 +128,77 @@ func (v canvas) overview(s station.Status) {
 	}
 }
 
+func (v canvas) cooling(c *station.Cooling) {
+	reading := func(value *int, unit string) string {
+		if value == nil {
+			return "Missing"
+		}
+		return fmt.Sprintf("%d%s", *value, unit)
+	}
+	yesNo := func(value *bool) string {
+		if value == nil {
+			return "Unknown"
+		}
+		if *value {
+			return "Yes"
+		}
+		return "No"
+	}
+	memory := "Factory"
+	if c.MemoryMiB == 512 {
+		memory = "512 MiB dynamic"
+	} else if c.MemoryMiB != 0 {
+		memory = fmt.Sprintf("%d GiB", c.MemoryMiB/1024)
+	}
+
+	info := "Simulated   ·   Board: " + cmp.Or(c.Board, "unknown") + "   ·   Firmware: " + cmp.Or(c.Firmware, "unknown")
+	v.label(info, 1224, 166, 600, 20, 570, cyan, text.AlignEnd)
+	for i, item := range [...]struct{ title, value, detail string }{
+		{"CPU temperature", reading(c.CPUC, " °C"), "Clock: " + reading(c.CPUMHz, " MHz")},
+		{"GPU temperature", reading(c.GPUC, " °C"), "Clock: " + reading(c.GPUMHz, " MHz")},
+		{"Fan speed", reading(c.FanRPM, " RPM"), "Owner: " + cmp.Or(c.FanOwner, "Unknown")},
+	} {
+		x := 422 + i*276
+		v.label(item.title, x, 235, 232, 20, 530, soft, text.AlignStart)
+		v.label(item.value, x, 273, 232, 34, 710, white, text.AlignStart)
+		v.label(item.detail, x, 308, 232, 20, 530, soft, text.AlignStart)
+		if i > 0 {
+			v.box(v.rect(x-30, 232, 1, 80), 0, rule)
+		}
+	}
+	for i, item := range [...]struct{ title, value string }{
+		{"Governor", c.Governor},
+		{"Memory split", memory},
+		{"Utilisation", reading(c.Utilisation, "%")},
+		{"Power draw", reading(c.PowerW, " W")},
+		{"Throttling", yesNo(c.Throttled)},
+		{"Modified firmware", yesNo(c.Modified)},
+		{"Frequency fix", c.FrequencyFix},
+		{"Idle fix", c.IdleFix},
+	} {
+		x, y := 422+i%2*408, 330+i/2*43
+		v.box(v.rect(x, y, 364, 1), 0, rule)
+		v.label(item.title, x, y+22, 202, 20, 500, soft, text.AlignStart)
+		v.label(cmp.Or(item.value, "Unknown"), x+364, y+22, 190, 21, 640, white, text.AlignEnd)
+	}
+	v.box(v.rect(422, 502, 772, 1), 0, rule)
+	message, fg := "Choose Hardware to apply a profile or run a test.", soft
+	if c.Reason != "" {
+		message, fg = "Tuning blocked: "+c.Reason, pink
+	}
+	v.label(message, 422, 529, 772, 21, 600, fg, text.AlignStart)
+}
+
 func (v canvas) actions(m *control.Model) {
 	var info string
+	colour := cyan
 	switch m.Page {
 	case control.Updates:
 		info = updateStatus(m.Status.Update)
 	case control.Hardware:
-		if m.Status.Trial {
+		if c := m.Status.Cooling; c != nil && c.Reason != "" {
+			info, colour = "Tuning blocked: "+c.Reason, pink
+		} else if m.Status.Trial {
 			info = "Unavailable during a trial"
 		} else if m.Status.Profile != "" {
 			info = "Active profile: " + m.Status.Profile
@@ -143,7 +209,7 @@ func (v canvas) actions(m *control.Model) {
 			v.label("The updater will skip the rejected release.", 392, 369, 832, 21, 480, soft, text.AlignStart)
 		}
 	}
-	v.label(info, 1224, 166, 500, 22, 570, cyan, text.AlignEnd)
+	v.label(info, 1224, 166, 600, 22, 570, colour, text.AlignEnd)
 	offset := m.ActionOffset()
 	for i, a := range m.Actions[offset:min(len(m.Actions), offset+4)] {
 		r := control.ActionBounds(v.w, v.h, i)

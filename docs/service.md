@@ -56,7 +56,15 @@ gabeStation.hardware = {
 - Every host has the profile `safe`, which is the default. A board with other profiles must give it a script that undoes their changes.
 - Profiles and tests never run while a release is on trial, or from the safe boot entry. After the confirmation, they are available from the next start.
 - The profile is saved after its script has succeeded, so a profile that stops the console is not applied again.
-- The `vm` host has simulated operations, which change only files in `/run`. The `bc250` host has only `safe` until its hardware work is done.
+- The `bc250` host has only `safe`. Only the `vm` host simulates tuning and cooling.
+
+In the VM, open **Cooling** in the Control Centre or run `gabectl status --json` and inspect `cooling`. A missing reading is `null`. The `reason` field tells you why the VM refuses `balanced` and the tests. Other hosts omit `cooling`.
+
+The VM checks `/run/simulated-sensors.json` before it applies `balanced` (including at boot) or starts a test. The file must identify a BC-250 with unmodified P3.00 firmware and the frequency and idle fixes from the image. The VM also checks the governor, fan owner, fan speed and temperatures.
+
+The systemd unit `gabe-station-cooling.service` monitors experiments without a client. If the fan speed disappears during `load`, the monitor stops the test, saves `safe` and retries the memory reset until it succeeds.
+
+The tests `memory-512-dynamic`, `memory-4`, `memory-6` and `memory-8` simulate a dynamic 512 MiB split and 4, 6 and 8 GiB splits. They use real swap and zswap in the guest. Selecting `safe` clears the split and turns both off. The VM keeps the 16 GiB swap file at `/storage/system/swap/memory` for reuse.
 
 ## Diagnostics
 

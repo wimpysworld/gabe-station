@@ -14,6 +14,16 @@ Check that every host evaluates, and test the system slots, the storage, the upd
 nix flake check
 ```
 
+To replay the [simulated hardware checks](service.md#hardware) in QEMU, run:
+
+```sh
+nix build .#checks.x86_64-linux.service --print-build-logs
+```
+
+The check verifies that the default virtual disk has too little space for the 16 GiB swap file. It then grows the virtual disk to 64 GiB and checks all four memory splits.
+
+The check simulates a stopped fan after the VM restores `balanced`, before the first client connects. It then removes the fan speed reading during a load test after the client disconnects. In both cases the VM must restore `safe` without a client request. These checks do not test a BC-250.
+
 Build the compressed disk image for one host:
 
 ```sh
@@ -89,6 +99,6 @@ The first boot expands the storage partition to fill the disk. The console keeps
 | `/etc/machine-id` | `/storage/system/machine-id` | Root writes, everyone reads |
 | `/etc/localtime`, the time zone that Steam sets | `/storage/system/localtime` | Root writes, everyone reads |
 
-`/storage/system` also has root-only directories for the hardware profile, swap and update records. Nothing uses the last two yet.
+`/storage/system` also has root-only directories for the hardware profile, swap and update records. Only the VM memory tests use the swap directory. Nothing uses the update records directory yet.
 
 `/storage/system/format` records the version of this layout. A release that needs a different version stops before the session starts, and leaves the data unchanged. The boot also stops if the storage partition is missing.

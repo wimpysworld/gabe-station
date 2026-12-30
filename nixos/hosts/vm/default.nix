@@ -5,6 +5,7 @@
     "${modulesPath}/profiles/qemu-guest.nix"
     ../../modules/appliance.nix
     ./simulated-hardware.nix
+    ./simulated-memory.nix
     ./simulated-session.nix
   ];
 
