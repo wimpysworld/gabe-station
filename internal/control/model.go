@@ -18,10 +18,11 @@ const (
 	Hardware
 	Diagnostics
 	Cooling
+	Graphics
 )
 
 func (p Page) String() string {
-	return [...]string{"Overview", "Updates", "Recovery", "Hardware", "Diagnostics", "Cooling"}[p]
+	return [...]string{"Overview", "Updates", "Recovery", "Hardware", "Diagnostics", "Cooling", "Graphics"}[p]
 }
 
 type Button int
@@ -74,6 +75,9 @@ func (m *Model) SetConnected(connected bool) {
 }
 
 func (m *Model) LastPage() Page {
+	if m.Status.Graphics != nil {
+		return Graphics
+	}
 	if m.Status.Cooling != nil {
 		return Cooling
 	}

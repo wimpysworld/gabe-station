@@ -58,8 +58,9 @@ func run(arguments []string) error {
 		return nil
 	}
 	if command == "qualify" && len(rest) == 0 {
-		return errors.New(`the VM will restart once to test balanced under CPU and memory load.
+		return errors.New(`the VM will restart once to test balanced under load.
 It tests eight simulated CPU cores, enabling two more if six are active.
+It checks simulated graphics, CPU and memory together. Failure restores safe.
 If the VM hangs, power off fully (stop QEMU). A restart cannot restore six cores.
 Hold Space at the next start and choose (Safe).
 Run gabectl qualify --confirm to continue`)
@@ -162,6 +163,28 @@ func show(status station.Status) {
 		fmt.Printf("Qualification: %s (candidate: %s, last pass: %s, attempts: %d)\n", q.Phase, q.Candidate, q.LastPass, q.Attempts)
 		if q.Reason != "" {
 			fmt.Printf("Reason:    %s\n", q.Reason)
+		}
+	}
+	if g := status.Graphics; g != nil {
+		fmt.Println("Graphics:  simulated compute units (CUs)")
+		fmt.Printf("           Active: %d, qualified: %d, recommended: %d, maximum: %d\n", g.Active, g.Qualified, g.Recommended, g.Maximum)
+		profile := func(name string, p station.GraphicsProfile) {
+			fmt.Printf("           %-12s", name+":")
+			if p.CUs > 0 {
+				fmt.Printf(" %d CUs", p.CUs)
+			}
+			if p.Reason != "" {
+				fmt.Printf(" %s", p.Reason)
+			} else if p.FrameUS > 0 {
+				fmt.Printf("  %g ms per frame", float64(p.FrameUS)/1000)
+			}
+			fmt.Println()
+		}
+		profile("Safe", g.Safe)
+		profile("Balanced", g.Balanced)
+		profile("Performance", g.Performance)
+		for _, pair := range g.Excluded {
+			fmt.Printf("           Excluded pair: group %d, bit %d (%s)\n", pair.Group, pair.Bit, pair.Reason)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(status.Profiles)) {

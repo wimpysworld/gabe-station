@@ -20,11 +20,12 @@ type topology struct {
 type vmSensors struct {
 	station.Cooling
 	topology
-	AfterUnlock       topology `json:"afterUnlock"`
-	EightCoreFirmware bool     `json:"eightCoreFirmware"`
-	Core3Answer       int64    `json:"core3Answer"`
-	Core7Answer       int64    `json:"core7Answer"`
-	CombinedAnswer    int64    `json:"combinedAnswer"`
+	AfterUnlock       topology       `json:"afterUnlock"`
+	EightCoreFirmware bool           `json:"eightCoreFirmware"`
+	Core3Answer       int64          `json:"core3Answer"`
+	Core7Answer       int64          `json:"core7Answer"`
+	CombinedAnswer    int64          `json:"combinedAnswer"`
+	Graphics          graphicsReplay `json:"graphics"`
 	unlocked          bool
 }
 
@@ -126,7 +127,7 @@ func coolingFault(c station.Cooling) string {
 		return "invalid fan speed"
 	case c.CPUC == nil || c.GPUC == nil:
 		return "temperature missing"
-	case *c.CPUC < 1 || *c.CPUC >= 95 || *c.GPUC < 1 || *c.GPUC >= 95:
+	case unsafeTemperature(*c.CPUC) || unsafeTemperature(*c.GPUC):
 		return "unsafe temperature"
 	case c.Throttled != nil && *c.Throttled:
 		return "thermal throttling"
