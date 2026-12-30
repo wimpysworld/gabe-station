@@ -58,7 +58,11 @@ func run(arguments []string) error {
 		return nil
 	}
 	if command == "qualify" && len(rest) == 0 {
-		return errors.New("the console will restart to test the simulated balanced profile under load. It could hang. If it does, restart and choose Safe in the boot menu. Run gabectl qualify --confirm to continue")
+		return errors.New(`the VM will restart once to test balanced under CPU and memory load.
+It tests eight simulated CPU cores, enabling two more if six are active.
+If the VM hangs, power off fully (stop QEMU). A restart cannot restore six cores.
+Hold Space at the next start and choose (Safe).
+Run gabectl qualify --confirm to continue`)
 	}
 
 	client, err := station.Connect()
@@ -142,6 +146,17 @@ func show(status station.Status) {
 	}
 	if c := status.Cooling; c != nil && c.Reason != "" {
 		fmt.Printf("Cooling:   %s (simulated)\n", c.Reason)
+	}
+	if cpu := status.CPU; cpu != nil {
+		active := "unknown"
+		if cpu.Active != 0 {
+			active = fmt.Sprint(cpu.Active)
+		}
+		fmt.Printf("CPU:       active physical cores: %s, qualified for eight: %t (simulated)\n", active, cpu.Qualified)
+		if cpu.PowerOffRequired {
+			fmt.Println("Recovery:  Power off fully (stop QEMU). A restart cannot restore six cores.")
+			fmt.Println("           Hold Space at the next start and choose (Safe).")
+		}
 	}
 	if q := status.Qualification; q != nil {
 		fmt.Printf("Qualification: %s (candidate: %s, last pass: %s, attempts: %d)\n", q.Phase, q.Candidate, q.LastPass, q.Attempts)

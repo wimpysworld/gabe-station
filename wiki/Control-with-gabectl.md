@@ -26,9 +26,9 @@
 
 Only the virtual machine can test `balanced`. In the Control Centre, choose **Hardware**, **Qualify profile: balanced**, then **Restart and test**. This has the same effect as `gabectl qualify --confirm`. The next start must use the current release.
 
-After the restart, look for **Qualification passed: balanced** on **Overview** or run `gabectl status` and look for `passed`. Choosing `balanced` by hand shows `selected`, which does not count as a pass. If the test fails, the VM restores `safe` and shows the reason.
+The VM enables two more simulated CPU cores if six are active. It tests all eight cores and memory. On **Overview** or in `gabectl status`, check both the number of active cores and the test result. Eight active cores do not mean that the test passed. Look for **Qualification passed: balanced** or `passed`. Choosing `balanced` by hand shows `selected`, which does not count as a pass.
 
-If the VM freezes, stop QEMU. Hold the space bar as you start it again and choose the entry marked `(Safe)`. This cancels the test. A profile test never uses a release attempt.
+If the test fails, the VM restores `safe` and shows the reason. **If eight cores remain active or the VM freezes, stop QEMU completely.** Neither a restart nor the `safe` profile restores six cores. Hold the space bar as you start QEMU again and choose the entry marked `(Safe)`. This cancels the test. A profile test never uses a release attempt.
 
 ## Report a fault
 

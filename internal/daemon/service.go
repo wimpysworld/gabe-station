@@ -163,9 +163,12 @@ func (s *service) status() station.Status {
 	disk := s.releases()
 	profile := safeProfile
 	var qualification *station.Qualification
-	if j := s.config.Journal(); j != nil {
+	var cpu *station.CPU
+	j := s.config.Journal()
+	if j != nil {
 		q := j.Status()
 		qualification = &q
+		cpu = j.cpu(q)
 		profile = q.Profile()
 	} else if !s.config.Simulated {
 		profile = readLine(selectedProfile)
@@ -173,6 +176,10 @@ func (s *service) status() station.Status {
 	locked := s.hardwareIsFree()
 	if _, ok := s.config.Profiles[profile]; !ok || locked != nil {
 		profile = safeProfile
+	}
+	var readings *station.Cooling
+	if j != nil {
+		readings = cooling(j.sensors.Cooling, profile, locked)
 	}
 	return station.Status{
 		Release:       s.config.Release,
@@ -183,7 +190,8 @@ func (s *service) status() station.Status {
 		Profile:       profile,
 		Profiles:      s.config.Profiles,
 		Tests:         s.config.Tests,
-		Cooling:       s.cooling(profile, locked),
+		Cooling:       readings,
+		CPU:           cpu,
 		Qualification: qualification,
 		Job:           s.jobs.snapshot(),
 	}

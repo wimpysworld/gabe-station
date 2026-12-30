@@ -13,6 +13,12 @@ import (
 	"github.com/wimpysworld/gabe-station/internal/station"
 )
 
+const (
+	launchID        = "/sys/firmware/qemu_fw_cfg/by_name/opt/gabe-run/raw"
+	eightCoreLaunch = "eight-core-launch"
+	powerOff        = refusal("power off before trying again")
+)
+
 type vmIdentity struct {
 	Board    string `json:"board"`
 	Firmware string `json:"firmware"`
@@ -25,6 +31,7 @@ type profileRecord struct {
 	Version  int        `json:"version"`
 	Identity vmIdentity `json:"identity"`
 	Consent  bool       `json:"consent"`
+	Unlock   bool       `json:"unlock,omitempty"`
 	Launch   string     `json:"launch,omitempty"`
 	BootID   string     `json:"bootId,omitempty"`
 }
@@ -34,15 +41,16 @@ type Journal struct {
 	path, launch, boot string
 	owner              int
 	identity           vmIdentity
-	coolingFault       bool
+	sensors            vmSensors
 }
 
 // NewJournal reads fresh evidence for one operation. Revisions come from the image.
 func NewJournal(driver, test string) Journal {
-	c := ReadCooling()
+	launch := readLine(launchID)
+	c := readSensors(launch)
 	return Journal{
 		path:   selectedProfile,
-		launch: readLine("/sys/firmware/qemu_fw_cfg/by_name/opt/gabe-run/raw"),
+		launch: launch,
 		boot:   readLine("/proc/sys/kernel/random/boot_id"),
 		identity: vmIdentity{
 			Board:    readLine("/sys/class/dmi/id/product_uuid"),
@@ -50,7 +58,7 @@ func NewJournal(driver, test string) Journal {
 			Driver:   driver,
 			Test:     test,
 		},
-		coolingFault: c.Reason != "",
+		sensors: c,
 	}
 }
 
@@ -68,6 +76,9 @@ func (id vmIdentity) valid() bool {
 }
 
 func (r profileRecord) valid() bool {
+	if r.Unlock && r.Phase != "pending" {
+		return false
+	}
 	if r.Version != 1 || r.LastPass != safeProfile && r.LastPass != "balanced" || r.Attempts < 0 || r.Attempts > 1 {
 		return false
 	}
@@ -86,6 +97,7 @@ func (r profileRecord) valid() bool {
 		case "":
 			return r.Phase == "idle" && r.Attempts == 0
 		case "safe boot", "restart failed", "cooling fault", "profile failed", "load failed",
+			"core 3 failed", "core 7 failed", "CPU and memory failed", "eight cores unavailable",
 			"interrupted", "incompatible hardware or image", "invalid record":
 			return r.Phase == "failed"
 		}
@@ -107,23 +119,38 @@ func (r profileRecord) valid() bool {
 	return false
 }
 
-func (j Journal) read() (profileRecord, error) {
+func readPrivate(path string, owner int) ([]byte, error) {
 	const invalid = refusal("invalid record")
-	file, err := os.OpenFile(j.path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		return profileRecord{Qualification: station.Qualification{Phase: "idle", Candidate: safeProfile, LastPass: safeProfile}}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return profileRecord{}, invalid
+		return nil, invalid
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || info.Mode() != 0o600 || int(info.Sys().(*syscall.Stat_t).Uid) != j.owner {
-		return profileRecord{}, invalid
+	if err != nil || info.Mode() != 0o600 || int(info.Sys().(*syscall.Stat_t).Uid) != owner {
+		return nil, invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 1025))
+	if err != nil || len(data) == 0 || len(data) > 1024 {
+		return nil, invalid
+	}
+	return data, nil
+}
+
+func (j Journal) read() (profileRecord, error) {
+	const invalid = refusal("invalid record")
+	data, err := readPrivate(j.path, j.owner)
+	if err != nil {
+		return profileRecord{}, err
+	}
+	if data == nil {
+		return profileRecord{Qualification: station.Qualification{Phase: "idle", Candidate: safeProfile, LastPass: safeProfile}}, nil
 	}
 	var r profileRecord
-	data, err := io.ReadAll(io.LimitReader(file, 1025))
-	if err != nil || len(data) > 1024 || json.Unmarshal(data, &r) != nil || !r.valid() {
+	if json.Unmarshal(data, &r) != nil || !r.valid() {
 		return profileRecord{}, invalid
 	}
 	// Only accept the writer's encoding. This rejects missing, duplicate and unknown fields.
@@ -137,12 +164,13 @@ func (j Journal) read() (profileRecord, error) {
 	return r, nil
 }
 
-func (j Journal) save(q station.Qualification) (err error) {
+func (j Journal) save(q station.Qualification) error {
 	r := profileRecord{Qualification: q, Version: 1, Identity: j.identity, Consent: q.Candidate != safeProfile}
 	if q.Busy() {
 		r.Launch, r.BootID = j.launch, j.boot
 	}
-	if r.Consent && j.coolingFault {
+	r.Unlock = q.Phase == "pending" && j.sensors.active() == 6
+	if r.Consent && j.sensors.Reason != "" {
 		return refusal("cooling fault")
 	}
 	if !j.identity.valid() {
@@ -155,19 +183,23 @@ func (j Journal) save(q station.Qualification) (err error) {
 	if err != nil {
 		return err
 	}
-	// Before rename, a failed boot or reset must revoke the previous permission.
-	revoke := !r.Consent || q.Phase == "running" || q.Phase == "applying"
-	dir, err := os.Open(filepath.Dir(j.path))
+	return writePrivate(j.path, data, !r.Consent || q.Phase == "running" || q.Phase == "applying", r.Consent)
+}
+
+// A failed boot or reset must revoke the previous permission before rename.
+// After rename, only the new record can grant permission.
+func writePrivate(path string, data []byte, revoke, grantsConsent bool) (err error) {
+	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		if revoke {
-			return errors.Join(err, os.Remove(j.path))
+			return errors.Join(err, os.Remove(path))
 		}
 		return err
 	}
 	defer dir.Close()
 	defer func() {
 		if err != nil && revoke {
-			err = errors.Join(err, os.Remove(j.path), dir.Sync())
+			err = errors.Join(err, os.Remove(path), dir.Sync())
 		}
 	}()
 	file, err := os.CreateTemp(dir.Name(), ".selected-")
@@ -179,11 +211,10 @@ func (j Journal) save(q station.Qualification) (err error) {
 	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), j.path); err != nil {
+	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	// After rename, only the new record can grant permission.
-	revoke = r.Consent
+	revoke = grantsConsent
 	return dir.Sync()
 }
 
@@ -196,9 +227,22 @@ func (j Journal) Status() station.Qualification {
 	return r.Qualification
 }
 
+func (j Journal) cpu(q station.Qualification) *station.CPU {
+	s := j.sensors
+	return &station.CPU{
+		Active:    s.active(),
+		Qualified: q.Phase == "passed" && s.active() == 8 && s.Reason == "",
+		PowerOffRequired: q.Phase == "idle" && s.unlocked ||
+			q.Phase == "failed" && (s.unlocked || s.PhysicalCores > 6 || s.CoreMask&0x88 != 0),
+	}
+}
+
 // Reset revokes the current intent even when cooling evidence is unavailable.
 func (j Journal) Reset(reason string) error {
 	q := j.Status()
+	if q.Phase == "failed" && j.cpu(q).PowerOffRequired {
+		return j.save(q)
+	}
 	q.Phase, q.Candidate, q.Reason = "failed", safeProfile, reason
 	if reason == "" {
 		q.Phase, q.Attempts = "idle", 0
@@ -214,11 +258,19 @@ func (j Journal) begin(phase string) error {
 	if r.Busy() {
 		return errBusy
 	}
+	if j.cpu(r.Qualification).PowerOffRequired {
+		return powerOff
+	}
 	return j.save(station.Qualification{Phase: phase, Candidate: "balanced", LastPass: r.LastPass})
 }
 
 // Start records consent for one reboot followed by the VM load test.
-func (j Journal) Start() error { return j.begin("pending") }
+func (j Journal) Start() error {
+	if !j.sensors.EightCoreFirmware || j.sensors.active() == 0 {
+		return refusal("incompatible eight-core firmware or topology")
+	}
+	return j.begin("pending")
+}
 
 // Select records a manual choice before its script runs. It never grants a pass.
 func (j Journal) Select(name string) error {
@@ -232,7 +284,7 @@ func (j Journal) Select(name string) error {
 }
 
 // Boot consumes the reboot permission before the driver can see the candidate.
-func (j Journal) Boot() (string, error) {
+func (j *Journal) Boot() (string, error) {
 	r, err := j.read()
 	if err != nil {
 		return safeProfile, j.Reset(err.Error())
@@ -253,11 +305,25 @@ func (j Journal) Boot() (string, error) {
 	if !validID(j.boot) || !validID(j.launch) {
 		return safeProfile, j.Reset("incompatible hardware or image")
 	}
-	if j.coolingFault {
+	if j.sensors.Reason != "" {
 		return safeProfile, j.Reset("cooling fault")
 	}
 	if err := j.save(r.Qualification); err != nil {
 		return safeProfile, err
+	}
+	if r.Unlock && j.sensors.active() == 6 {
+		if !j.sensors.EightCoreFirmware {
+			return safeProfile, j.Reset("eight cores unavailable")
+		}
+		// The attempt is durable. Only this transition can change the simulated mask.
+		path := filepath.Join(filepath.Dir(j.path), eightCoreLaunch)
+		if err := writePrivate(path, []byte(j.launch), false, false); err != nil {
+			return safeProfile, errors.Join(err, j.Reset("eight cores unavailable"))
+		}
+		j.sensors.assess(true)
+	}
+	if r.Attempts == 1 && (j.sensors.active() != 8 || j.sensors.Reason != "") {
+		return safeProfile, j.Reset("eight cores unavailable")
 	}
 	return r.Candidate, nil
 }
@@ -265,15 +331,60 @@ func (j Journal) Boot() (string, error) {
 // Applied commits a manual selection or replay. Trials still need the load test.
 func (j Journal) Applied() error { return j.finish(false) }
 
+// CheckCores verifies the simulated answers for the two extra mask bits before load.
+func (j Journal) CheckCores() error {
+	r, err := j.read()
+	if err != nil {
+		return err
+	}
+	if r.Phase != "running" || r.Launch != j.launch || r.BootID != j.boot {
+		return refusal("unexpected qualification phase")
+	}
+	switch {
+	case j.sensors.active() != 8 || j.sensors.Reason != "":
+		return j.fail("eight cores unavailable")
+	case j.sensors.Core3Answer != 34360000512:
+		return j.fail("core 3 failed")
+	case j.sensors.Core7Answer != 68720001024:
+		return j.fail("core 7 failed")
+	}
+	return nil
+}
+
+func (j Journal) fail(reason string) error {
+	return errors.Join(refusal(reason), j.Reset(reason))
+}
+
 // Passed promotes a running trial only on the boot that consumed its permission.
-func (j Journal) Passed() error { return j.finish(true) }
+func (j Journal) Passed() error {
+	if err := j.CheckCores(); err != nil {
+		return err
+	}
+	// Each simulated core writes 1 MiB of its own multiples, then read all eight together.
+	memory := make([][8]int64, 131072)
+	for i := range memory {
+		for core := range memory[i] {
+			memory[i][core] = int64((i + 1) * (core + 1))
+		}
+	}
+	var total int64
+	for _, row := range memory {
+		for _, value := range row {
+			total += value
+		}
+	}
+	if total != 309240004608 || total != j.sensors.CombinedAnswer {
+		return j.fail("CPU and memory failed")
+	}
+	return j.finish(true)
+}
 
 func (j Journal) finish(passed bool) error {
 	r, err := j.read()
 	if err != nil {
 		return err
 	}
-	if r.Launch != j.launch || r.BootID != j.boot || j.coolingFault {
+	if r.Launch != j.launch || r.BootID != j.boot || j.sensors.Reason != "" || r.Attempts == 1 && j.sensors.active() != 8 {
 		return refusal("qualification conditions changed")
 	}
 	switch {

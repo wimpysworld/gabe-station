@@ -15,11 +15,15 @@ import (
 	"github.com/wimpysworld/gabe-station/internal/station"
 )
 
-func TestCoolingPreflight(t *testing.T) {
-	const stock = `{"board":"BC-250","firmware":"P3.00","modified":false,
+const stock = `{"board":"BC-250","firmware":"P3.00","modified":false,
+		"eightCoreFirmware":true,"afterUnlock":{"coreMask":255,"physicalCores":8,"smuBytes":136},
+		"core3Answer":34360000512,"core7Answer":68720001024,"combinedAnswer":309240004608,
+		"coreMask":119,"physicalCores":6,"smuBytes":116,
 		"frequencyFix":"image","idleFix":"image","governor":"cyan","fanOwner":"firmware",
 		"fanRPM":1800,"cpuC":50,"gpuC":56}`
-	if c := assessCooling([]byte(stock)); c.Reason != "" {
+
+func TestCoolingPreflight(t *testing.T) {
+	if c := assessCooling([]byte(stock), false); c.Reason != "" {
 		t.Fatalf("stock firmware refused: %s", c.Reason)
 	}
 	for _, fault := range []struct{ from, to, reason string }{
@@ -39,15 +43,25 @@ func TestCoolingPreflight(t *testing.T) {
 		{"56}", "", "invalid sensor data"},
 	} {
 		data := strings.Replace(stock, fault.from, fault.to, 1)
-		c := assessCooling([]byte(data))
+		c := assessCooling([]byte(data), false)
 		if !strings.Contains(c.Reason, fault.reason) {
 			t.Errorf("replacing %s with %s: got %q, want a refusal about %s", fault.from, fault.to, c.Reason, fault.reason)
+		}
+		switch fault.reason {
+		case "board", "firmware", "modified", "modifications unknown":
+			if c.CPUC != nil || c.GPUC != nil {
+				t.Errorf("%s exposed untrusted temperatures", c.Reason)
+			}
+		case "fan stopped":
+			if c.CPUC == nil || c.GPUC == nil {
+				t.Errorf("%s hid trusted temperatures", c.Reason)
+			}
 		}
 	}
 }
 
 func TestSensorLabelsStayOutOfDiagnostics(t *testing.T) {
-	c := assessCooling([]byte(`{"board":"private","governor":"private","reason":"private"}`))
+	c := assessCooling([]byte(`{"board":"private","governor":"private","reason":"private"}`), false)
 	report, err := json.Marshal(c)
 	if err != nil || strings.Contains(string(report), "private") {
 		t.Fatalf("unsafe diagnostic: %s, %v", report, err)
@@ -64,8 +78,82 @@ func newJournal(t *testing.T) Journal {
 		boot:   "d0614411-0c34-4461-af82-c5ac59c6288d",
 		identity: vmIdentity{
 			Board:    "3dbc6342-f0a7-433b-aa5b-263e3627b882",
-			Firmware: "P3.00", Driver: "vm-1", Test: "load-1",
+			Firmware: "P3.00", Driver: "vm-1", Test: "load-2",
 		},
+		sensors: assessCooling([]byte(stock), false),
+	}
+}
+
+func TestEightCoreFirmwareRequired(t *testing.T) {
+	j := newJournal(t)
+	j.sensors.EightCoreFirmware = false
+	if j.Start() == nil || j.Status().Busy() {
+		t.Fatal("P3.00 alone authorised the unlock")
+	}
+}
+
+func TestIncompatibleTelemetryCannotStartTrial(t *testing.T) {
+	for _, fault := range []struct{ from, to string }{
+		{`"physicalCores":8`, `"physicalCores":6`},
+		{`"coreMask":255`, `"coreMask":127`},
+		{`"smuBytes":136`, `"smuBytes":116`},
+	} {
+		j := newJournal(t)
+		if err := j.Start(); err != nil {
+			t.Fatal(err)
+		}
+		j.boot = nextBoot
+		j.sensors = assessCooling([]byte(strings.Replace(stock, fault.from, fault.to, 1)), false)
+		if name, err := j.Boot(); err != nil || name != safeProfile || j.Status().Phase != "failed" {
+			t.Fatalf("accepted %s: %s, %v, %+v", fault.to, name, err, j.Status())
+		}
+		if j.sensors.CPUC != nil || j.sensors.GPUC != nil || !j.cpu(j.Status()).PowerOffRequired {
+			t.Fatalf("trusted incompatible readings for %s: %+v", fault.to, j.sensors)
+		}
+	}
+}
+
+func TestWrongAnswerRevokesConsent(t *testing.T) {
+	for _, answer := range []string{"core3Answer", "core7Answer", "combinedAnswer"} {
+		j := newJournal(t)
+		if err := j.Start(); err != nil {
+			t.Fatal(err)
+		}
+		j.boot = nextBoot
+		if name, err := j.Boot(); err != nil || name != "balanced" {
+			t.Fatalf("planned boot: %s, %v", name, err)
+		}
+		switch answer {
+		case "core3Answer":
+			j.sensors.Core3Answer++
+		case "core7Answer":
+			j.sensors.Core7Answer++
+		case "combinedAnswer":
+			j.sensors.CombinedAnswer++
+		}
+		if j.Passed() == nil || j.Status().LastPass != safeProfile || !errors.Is(j.Start(), powerOff) {
+			t.Fatalf("incorrect %s: %+v", answer, j.Status())
+		}
+	}
+}
+
+func TestSafeCannotSwitchOffUnlockedCores(t *testing.T) {
+	j := newJournal(t)
+	if err := j.Start(); err != nil {
+		t.Fatal(err)
+	}
+	j.boot = nextBoot
+	if _, err := j.Boot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Passed(); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Select(safeProfile); err != nil {
+		t.Fatal(err)
+	}
+	if cpu := j.cpu(j.Status()); cpu.Active != 8 || cpu.Qualified || !cpu.PowerOffRequired {
+		t.Fatalf("safe hid the need to power off: %+v", cpu)
 	}
 }
 
@@ -141,13 +229,13 @@ func TestMovedOrInterruptedTrialCannotResume(t *testing.T) {
 			case "driver":
 				j.identity.Driver = "vm-2"
 			case "test":
-				j.identity.Test = "load-2"
+				j.identity.Test = "load-1"
 			case "launch":
 				j.launch = "81d0e49a-1b53-4463-be6e-1970230c8947"
 			case "same boot":
 				j.boot = original.boot
 			case "cooling":
-				j.coolingFault = true
+				j.sensors.Reason = "fan stopped"
 			case "power cut":
 				if name, err := j.Boot(); err != nil || name != "balanced" {
 					t.Fatalf("planned boot: %s, %v", name, err)

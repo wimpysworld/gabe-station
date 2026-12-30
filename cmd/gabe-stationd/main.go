@@ -64,6 +64,8 @@ func journal(config daemon.Config, operation string) error {
 		return j.Select(operation)
 	case "applied":
 		return j.Applied()
+	case "cores":
+		return j.CheckCores()
 	case "passed":
 		return j.Passed()
 	case "reset":

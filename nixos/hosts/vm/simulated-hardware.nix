@@ -5,6 +5,18 @@ let
     board = "BC-250";
     firmware = "P3.00";
     modified = false;
+    eightCoreFirmware = true;
+    coreMask = 119; # 0x77
+    physicalCores = 6;
+    smuBytes = 116;
+    afterUnlock = {
+      coreMask = 255; # 0xff
+      physicalCores = 8;
+      smuBytes = 136;
+    };
+    core3Answer = 34360000512;
+    core7Answer = 68720001024;
+    combinedAnswer = 309240004608;
     frequencyFix = "image";
     idleFix = "image";
     governor = "cyan";
