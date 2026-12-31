@@ -16,8 +16,13 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) == 0 || args[0] != "capture" {
-		return errors.New("usage: gabe-bench capture -h")
+	if len(args) != 0 {
+		switch args[0] {
+		case "capture":
+			return capture(args[1:])
+		case "log":
+			return logRun(args[1:])
+		}
 	}
-	return capture(args[1:])
+	return errors.New("usage: gabe-bench {capture|log} -h")
 }
