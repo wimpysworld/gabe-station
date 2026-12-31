@@ -70,8 +70,35 @@ with TemporaryDirectory() as directory:
             stage.stage(build, mirror, trust, replacement, *provenance)
         unchanged()
 
-        with check.assertRaises(subprocess.CalledProcessError):
-            stage.stage(build, mirror, trust, old, *provenance)
+        # Use the fixture build, but sign and verify with the real tools.
+        run = subprocess.run
+
+        def fixture(command, **kwargs):
+            if command[0] == "git":
+                result = {
+                    "status": b"",
+                    "rev-parse": provenance[0],
+                    "show": json.dumps(provenance[1]),
+                }
+                return subprocess.CompletedProcess(command, 0, result[command[1]])
+            if command[0] == "nix":
+                command[command.index("--out-link") + 1].symlink_to(build)
+                return subprocess.CompletedProcess(command, 0)
+            return run(command, **kwargs)
+
+        args = ["stage.py", "stage"]
+        for name, value in identity.items():
+            args.extend(["--" + name, value])
+        args.extend(["--trust", str(trust), "--mirror", str(mirror)])
+        with (
+            patch.object(sys, "argv", [*args, "--signing-home", str(old)]),
+            patch.object(subprocess, "run", fixture),
+            redirect_stdout(StringIO()) as output,
+            check.assertRaises(subprocess.CalledProcessError) as failure,
+        ):
+            stage.main()
+        assert failure.exception.cmd[0] == "gpgv"
+        assert not output.getvalue()
         unchanged()
 
         def reject(change):
@@ -123,6 +150,21 @@ with TemporaryDirectory() as directory:
         with check.assertRaises(ValueError):
             stage.stage(build, mirror, trust, replacement, "b" * 40, *provenance[1:])
         unchanged()
+
+        github_index = mirror / "github/vm-stable-2/index.json"
+
+        def damage_after_rename(path, target):
+            rename(path, target)
+            github_index.write_bytes(b"{}")
+
+        with (
+            patch.object(Path, "rename", damage_after_rename),
+            check.assertRaises(ValueError),
+        ):
+            stage.stage(build, mirror, trust, replacement, *provenance)
+        unchanged()
+        github_index.write_bytes((mirror / feed / "metadata/index.json").read_bytes())
+
         with (
             patch.object(Path, "replace", side_effect=InterruptedError),
             check.assertRaises(InterruptedError),
@@ -132,9 +174,10 @@ with TemporaryDirectory() as directory:
         unchanged()
 
         # Unresolved rights permit a private rehearsal, never redistribution.
-        assert "steam" in stage.stage(build, mirror, trust, replacement, *provenance)
+        index = stage.stage(build, mirror, trust, replacement, *provenance)
+        assert "steam" in index["blockers"]
         assert current.resolve(strict=True) == current.parent / "2"
-        assert "steam" in verify(build, mirror, trust, *provenance)
+        assert verify(build, mirror, trust, *provenance) == index
         (current.parent / "3").mkdir()
         current.unlink()
         current.symlink_to("3")
