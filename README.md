@@ -29,6 +29,7 @@ Gabe Station turns an AMD BC-250, a former mining board with Zen 2 processor cor
 - **Two releases on the disk:** an update goes beside the running release, so you can play while it downloads.
 - **Automatic way back:** a new release has three attempts to start and pass its checks. If all three fail, the previous release starts again.
 - **Signed updates:** the console installs only a release that has a signature from a trusted key.
+- **Release notes:** compare the installed release with an offered or staged update in the Control Centre. Installed notes work offline.
 - **Your games stay:** updates, rollbacks and repairs keep your games, saves and settings.
 - **Control Centre:** open it from your Steam library or press <kbd>C</kbd> on the maintenance screen if Steam cannot start.
 - **Updates and diagnostics:** update from Steam Settings, or use `gabectl` for updates, rollbacks and fault reports.

@@ -88,6 +88,8 @@
             path = keyring;
             name = "public.gpg";
           };
+          notesFile = ./release + "/notes/${board}/${channel}/${version}.txt";
+          notes = builtins.pathExists notesFile && builtins.readFileType notesFile == "regular";
           console = self.nixosConfigurations.${board}.extendModules {
             modules = [
               {
@@ -96,6 +98,7 @@
                   enable = true;
                   inherit channel url;
                   keyring = public;
+                  notes = if notes then notesFile else null;
                 };
               }
             ];
@@ -103,24 +106,29 @@
           installer = installerFor console;
           image = { config, ... }: "${config.system.build.image}/${config.image.filePath}";
         in
-        linuxPkgs.linkFarm "gabe-station-${board}-${channel}-${version}" {
-          "disk.raw.zst" = image console;
-          "installer.raw.zst" = image installer;
-          inherit (console.config.system.build) release;
-          system = console.config.system.build.toplevel;
-          installer = installer.config.system.build.toplevel;
-          "public.gpg" = public;
-          "identity.json" = builtins.toFile "identity.json" (
-            builtins.toJSON {
-              inherit
-                board
-                channel
-                version
-                url
-                ;
-            }
-          );
-        };
+        linuxPkgs.linkFarm "gabe-station-${board}-${channel}-${version}" (
+          {
+            "disk.raw.zst" = image console;
+            "installer.raw.zst" = image installer;
+            inherit (console.config.system.build) release;
+            system = console.config.system.build.toplevel;
+            installer = installer.config.system.build.toplevel;
+            "public.gpg" = public;
+            "identity.json" = builtins.toFile "identity.json" (
+              builtins.toJSON {
+                inherit
+                  board
+                  channel
+                  version
+                  url
+                  ;
+              }
+            );
+          }
+          // nixpkgs.lib.optionalAttrs notes {
+            "notes.json" = console.config.system.build.releaseNotes;
+          }
+        );
 
       apps.x86_64-linux.vm = {
         type = "app";

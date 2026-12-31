@@ -37,6 +37,10 @@ Everyone can read the status. The service asks polkit about each other request, 
 
 A rollback marks the newest release with no attempts left, so that the boot loader chooses the previous one. The updater reports that release as `rejected` and does not install it again. Only a newer release replaces it. To start it once more, choose it in the boot menu.
 
+## Release notes
+
+`Status()` and `gabectl status --json` include `releaseNotes` for the running `release` and `updateNotes` for the version in `available <version>` or `staged <version>`. Both fields are optional. An absent field means that [verified notes](updates.md#release-notes) are unavailable.
+
 ## Hardware
 
 The module of a board lists its operations. The service runs scripts only from the image, never from the storage partition:

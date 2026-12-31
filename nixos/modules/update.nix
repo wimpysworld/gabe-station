@@ -11,6 +11,9 @@ let
 
   # The signature covers the file names, so a release for another board or channel never matches.
   feedName = "${id}-${cfg.board}-${cfg.channel}";
+  # Two lines fit below the update actions at 720p.
+  line = "[!-~]([ -~]{0,62}[!-~])?";
+  notesPattern = "\\A${line}(\n${line})?\\z";
 
   transfer = source: target: {
     Transfer.ProtectVersion = "%A";
@@ -64,6 +67,9 @@ let
     ];
     runtimeEnv = {
       FEED = cfg.url;
+      BOARD = cfg.board;
+      CHANNEL = cfg.channel;
+      NOTES_PATTERN = notesPattern;
       IMAGE = id;
       RUNNING = version;
       SYSUPDATE = "${config.systemd.package}/lib/systemd/systemd-sysupdate";
@@ -112,6 +118,11 @@ in
       type = lib.types.path;
       description = "OpenPGP public keys that can sign a release.";
     };
+    notes = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Plain text release notes for the running image.";
+    };
   };
 
   config = lib.mkMerge [
@@ -122,6 +133,13 @@ in
         "${feedName}_${version}.efi" = "${config.system.build.uki}/${config.system.boot.loader.ukiFile}";
       };
     }
+    (lib.mkIf (cfg.notes != null) {
+      system.build.releaseNotes = pkgs.runCommand "notes.json" { } ''
+        head -c 131 ${cfg.notes} | ${lib.getExe pkgs.jq} -Rs --arg pattern ${lib.escapeShellArg notesPattern} '
+          rtrimstr("\n") | if test($pattern) then {releaseNotes: .} else {} end
+        ' > "$out"
+      '';
+    })
     (lib.mkIf cfg.enable {
       environment.etc =
         definitions "all" (lib.attrNames transfers) // definitions "kernel" [ "20-kernel" ];

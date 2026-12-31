@@ -1,7 +1,30 @@
 # Checks for a signed release, stages it in the inactive slot, or returns to the previous release.
 # The result is one line in /run/gabe-station/state: a word, and a version where one applies.
 
+# The metadata has its own signature. Never use its key or follow links from the index.
+fetch_notes() (
+  work="$(mktemp -d "$runtime/notes.XXXXXXXX")" || exit 1
+  trap 'rm -rf "$work"' EXIT
+  cd "$work" || exit 1
+  for file in SHA256SUMS SHA256SUMS.gpg index.json; do
+    curl --disable --silent --fail --globoff --max-time 5 --max-filesize 65536 \
+      --output "$file" "$FEED/metadata/$file" || exit 1
+  done
+  gpg --no-options --homedir "$work" --batch --no-autostart --no-default-keyring \
+    --keyring "$SYSTEMD_OPENPGP_KEYRING" --verify SHA256SUMS.gpg SHA256SUMS || exit 1
+  grep --fixed-strings --line-regexp --quiet "$(sha256sum index.json)" SHA256SUMS || exit 1
+  jq -ces --arg board "$BOARD" --arg channel "$CHANNEL" --arg version "$1" --arg pattern "$NOTES_PATTERN" '
+    select(length == 1) | .[0] |
+    select(.board == $board and .channel == $channel and .version == $version) |
+    select(.releaseNotes | strings | test($pattern)) | {version, releaseNotes}
+  ' index.json > notes.json || exit 1
+  mv notes.json "$runtime/notes.json"
+)
+
 report() {
+  case "$1" in
+    available|staged) fetch_notes "$2" || true ;;
+  esac
   echo "$*"
   echo "$*" > "$runtime/state.tmp"
   mv "$runtime/state.tmp" "$runtime/state"
@@ -14,6 +37,7 @@ sysupdate() { "$SYSUPDATE" --definitions=/etc/gabe-station/update/all "$@"; }
 exec {lock}> "$runtime/lock"
 flock "$lock"
 if [ -n "${QUALIFICATION_FREE:-}" ]; then "$QUALIFICATION_FREE"; fi
+rm -f "$runtime/notes.json" || true
 finish() {
   save_releases
   # Something stopped the download.

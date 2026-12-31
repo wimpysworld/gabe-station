@@ -7,7 +7,11 @@ The console keeps two releases. An update goes beside the running release, so yo
 
 ## Install an update
 
-Use the system settings of Steam, or [`gabectl`](Control-with-gabectl). The console never restarts by itself after an update. The new release starts at the next restart.
+In the Control Centre, move to **Updates** with the D-pad. You can read the installed release notes offline. Choose **Check for updates** to compare them with the notes for a newer release. **Release notes unavailable** means the console has no verified notes for that release. It does not mean the update failed.
+
+**Stage update** installs the release without restarting. You can still read both sets of notes. To start the new release, choose **Restart console** and confirm.
+
+You can also use the system settings of Steam, or [`gabectl`](Control-with-gabectl). The console never restarts by itself after an update. The new release starts at the next restart.
 
 `gabectl status` shows the last result:
 

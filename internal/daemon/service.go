@@ -32,13 +32,14 @@ const (
 
 // Config is what the image offers. Nix writes it, so a client can only name what is in it.
 type Config struct {
-	Release   string            `json:"release"`
-	Updates   bool              `json:"updates"`
-	Simulated bool              `json:"simulated"`
-	Driver    string            `json:"driver"`
-	Test      string            `json:"test"`
-	Profiles  map[string]string `json:"profiles"`
-	Tests     map[string]string `json:"tests"`
+	Release      string            `json:"release"`
+	ReleaseNotes string            `json:"releaseNotes"`
+	Updates      bool              `json:"updates"`
+	Simulated    bool              `json:"simulated"`
+	Driver       string            `json:"driver"`
+	Test         string            `json:"test"`
+	Profiles     map[string]string `json:"profiles"`
+	Tests        map[string]string `json:"tests"`
 }
 
 // Journal opens a fresh view of the VM trial if the image contains both operations.
@@ -186,12 +187,24 @@ func (s *service) status() station.Status {
 			graphics = j.sensors.Graphics.baseline()
 		}
 	}
+	update := readLine(filepath.Join(runtimeDirectory, "state"))
+	var notes struct {
+		Version      string
+		ReleaseNotes string
+	}
+	data, err := os.ReadFile(filepath.Join(runtimeDirectory, "notes.json"))
+	if err != nil || json.Unmarshal(data, &notes) != nil ||
+		(update != "available "+notes.Version && update != "staged "+notes.Version) {
+		notes.ReleaseNotes = ""
+	}
 	return station.Status{
 		Release:       s.config.Release,
 		Next:          disk.next,
 		Previous:      disk.previous,
 		Trial:         disk.trial,
-		Update:        readLine(filepath.Join(runtimeDirectory, "state")),
+		Update:        update,
+		ReleaseNotes:  s.config.ReleaseNotes,
+		UpdateNotes:   notes.ReleaseNotes,
 		Profile:       profile,
 		Profiles:      s.config.Profiles,
 		Tests:         s.config.Tests,

@@ -19,6 +19,16 @@ let
     keys.public
     replacement
   ];
+  noted = two.extendModules {
+    modules = [
+      {
+        gabeStation.update.notes = pkgs.writeText "notes.txt" ''
+          Fixes a crash when leaving a game.
+          Restores controller input after sleep.
+        '';
+      }
+    ];
+  };
   withKeyring =
     release: keyring:
     (release.extendModules {
@@ -49,6 +59,22 @@ let
     }
     confirmed() {
       timeout 200 sh -c 'until systemctl is-active --quiet systemd-bless-boot; do sleep 1; done'
+    }
+
+    notes() {
+      gabectl status --json | jq -e --arg field "$1" \
+        '.[$field] == "Fixes a crash when leaving a game.\nRestores controller input after sleep."' ||
+        fail "wrong $1"
+    }
+    check_notes() {
+      request check overlap "available 2"
+      notes updateNotes
+      for feed in altered untrusted mismatch invalid; do
+        request check "$feed" "available 2"
+        gabectl status --json | jq -e '.updateNotes == null' || fail "trusted $feed notes"
+      done
+      request stage overlap "staged 2"
+      notes updateNotes
     }
 
     rejects_then_stages() {
@@ -154,16 +180,37 @@ run {
 
     feeds = Path.cwd() / "feeds"
     keys = Path.cwd() / "keys"
-    write_feed(Path("${withKeyring two overlap}"), feeds / "overlap", "vm", "stable", "2", keys / "good")
+    write_feed(Path("${withKeyring noted overlap}"), feeds / "overlap", "vm", "stable", "2", keys / "good")
     write_feed(Path("${withKeyring (builtins.elemAt releases 2) replacement}"), feeds / "replacement", "vm", "stable", "3", keys / "wrong")
     PY
 
+    for feed in overlap altered untrusted mismatch invalid; do
+      mkdir -p "feeds/$feed/metadata"
+      if [ "$feed" != overlap ]; then
+        (cd "feeds/$feed" && ln -s ../overlap/{SHA256SUMS*,${name}_2.*} .)
+      fi
+      filter=.
+      key=good
+      case "$feed" in
+        mismatch) filter='.version = "3"' ;;
+        untrusted) key=wrong ;;
+        invalid) filter='.releaseNotes = "Not\tplain text"' ;;
+      esac
+      jq '{board:"vm", channel:"stable", version:"2"} + . | '"$filter" \
+        ${noted.config.system.build.releaseNotes} > "feeds/$feed/metadata/index.json"
+      (cd "feeds/$feed/metadata" && sha256sum index.json > SHA256SUMS)
+      sign "$feed/metadata" "$key"
+    done
+    echo ' ' >> feeds/altered/metadata/index.json
+
     new_disk rotation
-    start rotation original 'reject wrong-key refused; request stage overlap "staged 2"'
+    start rotation original 'reject wrong-key refused; check_notes'
     completed original
     expect original "session started: release 1"
 
-    start rotation overlap 'confirmed; request check newer "available 4"; request stage replacement "staged 3"'
+    start rotation offline 'notes releaseNotes; confirmed' -nic none
+    completed offline
+    start rotation overlap 'request check newer "available 4"; request stage replacement "staged 3"'
     completed overlap
     expect overlap "session started: release 2"
 
