@@ -64,6 +64,7 @@ in
 
   networking.hostName = "gabe-station-installer";
   nixpkgs.hostPlatform = release.nixpkgs.hostPlatform;
+  system.forbiddenDependenciesRegexes = release.system.forbiddenDependenciesRegexes;
   system.image = {
     id = "gabe-station-installer";
     inherit (release.system.image) version;

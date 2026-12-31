@@ -65,6 +65,13 @@ in
                   --replace-fail "-w 1280 -h 800 " ""
               '';
             });
+            steamos-manager = packages.steamos-manager.overrideAttrs (old: {
+              # Only these two actions pull in Steam Deck firmware and the dock updater.
+              postPatch = old.postPatch + ''
+                awk '/^\[/ { skip = /^\[update_(bios|dock)\]$/ } !skip' data/platform.toml > platform.toml
+                mv platform.toml data/platform.toml
+              '';
+            });
             jovian-stubs = packages.jovian-stubs.overrideAttrs (old: {
               # The stub compares Nix profiles, which the console does not have.
               buildCommand = old.buildCommand + ''
