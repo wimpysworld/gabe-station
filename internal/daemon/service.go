@@ -160,6 +160,21 @@ func (s *service) releases() releases {
 	return parseReleases(string(names), s.config.Release)
 }
 
+func gameStorage() *station.Storage {
+	// /home is a bind mount from /storage. Never report the root file system.
+	var root, storage, player syscall.Stat_t
+	if syscall.Stat("/", &root) != nil || syscall.Stat("/storage", &storage) != nil ||
+		syscall.Stat("/home/player", &player) != nil || storage.Dev == root.Dev || storage.Dev != player.Dev {
+		return nil
+	}
+	var fs syscall.Statfs_t
+	if syscall.Statfs("/storage", &fs) != nil || fs.Frsize <= 0 || fs.Blocks == 0 {
+		return nil
+	}
+	size := uint64(fs.Frsize)
+	return &station.Storage{TotalBytes: fs.Blocks * size, AvailableBytes: fs.Bavail * size}
+}
+
 func (s *service) status() station.Status {
 	disk := s.releases()
 	profile := safeProfile
@@ -213,6 +228,9 @@ func (s *service) status() station.Status {
 		Graphics:      graphics,
 		Qualification: qualification,
 		Job:           s.jobs.snapshot(),
+		Simulated:     s.config.Simulated,
+		Storage:       gameStorage(),
+		FailedUnits:   systemd{s.conn}.failedUnits(),
 	}
 }
 
@@ -412,9 +430,10 @@ func (s *service) Diagnostics(sender dbus.Sender) (string, *dbus.Error) {
 	if err := s.authorise(sender, "diagnostics"); err != nil {
 		return "", reply(err)
 	}
-	status, err := json.MarshalIndent(s.status(), "", "  ")
+	status := s.status()
+	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
 		return "", reply(err)
 	}
-	return diagnostics(string(status)), nil
+	return diagnostics(string(data), status.Summary().Advice), nil
 }

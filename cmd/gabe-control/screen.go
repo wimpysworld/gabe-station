@@ -118,34 +118,38 @@ func (v canvas) navigation(current, last control.Page) {
 }
 
 func (v canvas) overview(s station.Status) {
+	if s.Simulated {
+		v.label("VM   ·   Simulated hardware", 1224, 166, 600, 20, 570, cyan, text.AlignEnd)
+	}
 	releases := [...]struct{ title, version string }{
-		{"Running now", s.Release},
-		{"Next start", s.Next},
+		{"Running now", cmp.Or(s.Release, "Unavailable")},
+		{"Next start", cmp.Or(s.Next, "Unavailable")},
 		{"Previous release", s.Previous},
 	}
 	for i, release := range releases {
 		x := 422 + i*276
-		v.label(release.title, x, 244, 232, 20, 530, soft, text.AlignStart)
-		v.label(cmp.Or(release.version, "None"), x, 295, 228, 38, 710, white, text.AlignStart)
+		v.label(release.title, x, 235, 232, 20, 530, soft, text.AlignStart)
+		v.label(cmp.Or(release.version, "None"), x, 276, 228, 34, 710, white, text.AlignStart)
 		if i > 0 {
-			v.box(v.rect(x-30, 236, 1, 80), 0, rule)
+			v.box(v.rect(x-30, 232, 1, 60), 0, rule)
 		}
 	}
-	boot := "Confirmed"
-	if s.Trial {
-		boot = "On trial"
-	}
+	summary := s.Summary()
 	rows := [...]struct{ title, value string }{
-		{"Release status", boot},
+		{"Game storage", summary.Storage},
+		{"Release status", summary.Boot},
+		{"Failed units", summary.FailedUnits},
 		{"Update status", cmp.Or(updateStatus(s.Update), "Not checked")},
 		{"Hardware profile", s.Profile},
 	}
 	for i, row := range rows {
-		y := 346 + i*70
+		y := 306 + i*40
 		v.box(v.rect(422, y, 772, 1), 0, rule)
-		v.label(row.title, 422, y+35, 320, 22, 500, soft, text.AlignStart)
-		v.label(row.value, 1194, y+35, 450, 23, 640, white, text.AlignEnd)
+		v.label(row.title, 422, y+20, 270, 21, 500, soft, text.AlignStart)
+		v.label(row.value, 1194, y+20, 500, 22, 640, white, text.AlignEnd)
 	}
+	v.box(v.rect(422, 506, 772, 1), 0, rule)
+	v.label(summary.Advice+" Open Diagnostics for details.", 422, 530, 772, 20, 570, cyan, text.AlignStart)
 }
 
 func (v canvas) cooling(c *station.Cooling) {
@@ -338,6 +342,7 @@ func (c *centre) diagnostics(v canvas) {
 		v.label("Console report", 422, 266, 752, 28, 680, white, text.AlignStart)
 		v.label("Read system details and logs from this console.", 422, 320, 752, 22, 480, soft, text.AlignStart)
 		v.label("The service removes private data. Check before sharing.", 422, 356, 752, 22, 480, soft, text.AlignStart)
+		v.label(c.model.Status.Summary().Advice, 422, 428, 752, 22, 570, cyan, text.AlignStart)
 		return
 	}
 	end := min(c.scroll+visibleLines, len(c.lines))

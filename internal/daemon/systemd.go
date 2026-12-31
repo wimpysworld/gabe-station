@@ -16,6 +16,14 @@ var percentage = regexp.MustCompile(`(\d+)(?:\.\d+)?%`)
 
 type systemd struct{ conn *dbus.Conn }
 
+func (s systemd) failedUnits() *uint32 {
+	var count uint32
+	if err := s.conn.Object(manager, managerPath).StoreProperty(manager+".Manager.NFailedUnits", &count); err != nil {
+		return nil
+	}
+	return &count
+}
+
 func (s systemd) start(unit string, restart bool) error {
 	method := ".Manager.StartUnit"
 	if restart {

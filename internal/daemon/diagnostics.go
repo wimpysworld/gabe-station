@@ -82,7 +82,7 @@ func secrets() []string {
 }
 
 // diagnostics collects a report without private data.
-func diagnostics(status string) string {
+func diagnostics(status, advice string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var report strings.Builder
@@ -96,6 +96,7 @@ func diagnostics(status string) string {
 	}
 
 	section("status", status)
+	section("next step", advice)
 	for _, name := range []string{"board_vendor", "board_name", "bios_version", "bios_date"} {
 		data, _ := os.ReadFile("/sys/class/dmi/id/" + name)
 		section(name, string(data))

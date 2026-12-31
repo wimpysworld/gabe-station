@@ -73,6 +73,17 @@ let
       [ ! -e /run/simulated-memory ] && ! grep -q "^$swap[[:space:]]" /proc/swaps && grep -qx N "$zswap"
     }
 
+    game_storage() {
+      local total before after reading
+      read -r total before < <(df -B1 --output=size,avail /home/player | tail -n 1)
+      reading="$(status .storage)"
+      after="$(df -B1 --output=avail /home/player | tail -n 1)"
+      # The player can write to storage between readings.
+      jq -e --argjson total "$total" --argjson a "$before" --argjson b "$after" '
+        .totalBytes == $total and .availableBytes >= ([$a, $b] | min) and .availableBytes <= ([$a, $b] | max)
+      ' <<< "$reading" || fail "game storage disagrees with df: $reading"
+    }
+
     # The player is also the user of this shell, but it has no session at the console.
     unauthorised() {
       for request in check stage rollback "restart 1" "profile balanced" "test load" "qualify --confirm" diagnostics; do
@@ -137,6 +148,8 @@ let
       is .qualification.phase selected
       touch /run/simulated-instability
       refused failed player test load
+      is .failedUnits "$(systemctl --failed --plain --no-legend | wc -l)"
+      is '.failedUnits > 0' true
 
       report="$(player diagnostics)"
       grep --quiet '"release": "1"' <<< "$report" || fail "the report has no status"
@@ -188,6 +201,8 @@ let
       [ ! -e "$swap" ] && memory_off || fail "the console allocated swap at boot"
       fan 0
       factory
+      is .simulated true
+      game_storage
       cpu 6 false false
       is .release 1
       is .next 1
