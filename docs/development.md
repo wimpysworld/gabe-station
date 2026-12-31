@@ -72,6 +72,8 @@ XDG_STATE_HOME="$HOME/.local/state/gabe-second" just play
 
 Repeat that command to return to the second console. Plain `just play` still starts the original console.
 
+To [rehearse Steam failure, a signed update and rollback](play-recovery.md), use a disposable `play` disk. The rehearsal leaves your usual console alone.
+
 ### Serial console with substitutes
 
 ```sh
