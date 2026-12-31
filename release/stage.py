@@ -64,7 +64,7 @@ def checksums(files):
 def sign(directory, names, signing_home):
     home = signing_home.resolve(strict=True)
     if home == (Path.home() / ".gnupg").resolve() or home.stat().st_mode & 0o077:
-        raise ValueError("Use a private, disposable signing directory with mode 0700")
+        raise ValueError("Use a dedicated private signing directory with mode 0700")
     sums = directory / "SHA256SUMS"
     files = records(directory, names)
     sums.write_bytes(checksums(files))
@@ -134,7 +134,7 @@ def metadata(build, objects, trust, revision, lock, identity):
         "index.json": json.dumps(index, sort_keys=True, indent=2).encode() + b"\n",
         "audit.json": json.dumps(report, sort_keys=True, indent=2).encode() + b"\n",
         "public.gpg": public,
-    }, blockers
+    }, index
 
 
 def check_files(directory, names):
@@ -159,7 +159,7 @@ def verify_feed(build, feed, trust, revision, lock, identity):
     _, _, names = layout(identity)
     check_files(feed, names | MEDIA | SIGNED | {"metadata"})
     objects = records(feed, names | MEDIA | SIGNED)
-    expected, blockers = metadata(build, objects, trust, revision, lock, identity)
+    expected, index = metadata(build, objects, trust, revision, lock, identity)
     assets = feed / "metadata"
     check_files(assets, expected.keys() | SIGNED)
     for name, data in expected.items():
@@ -171,7 +171,7 @@ def verify_feed(build, feed, trust, revision, lock, identity):
         source = build / "release" / name if name in names else build / name
         if record(source) != objects[name]:
             raise ValueError(f"File does not match the build: {name}")
-    return blockers
+    return index
 
 
 def check_assets(assets, source):
@@ -185,9 +185,9 @@ def check_assets(assets, source):
 
 def verify(build, mirror, trust, revision, lock, identity):
     r2, github, _ = layout(identity)
-    blockers = verify_feed(build, mirror / r2, trust, revision, lock, identity)
+    index = verify_feed(build, mirror / r2, trust, revision, lock, identity)
     check_assets(mirror / github, mirror / r2 / "metadata")
-    return blockers
+    return index
 
 
 def stage(build, mirror, trust, signing_home, revision, lock, identity):
@@ -221,40 +221,38 @@ def stage(build, mirror, trust, signing_home, revision, lock, identity):
         assets = candidate / github
         if os.path.lexists(mirror / r2):
             # The feed moved first. Reuse its signatures, never sign a retry.
-            source = mirror / r2 / "metadata"
-            blockers = verify_feed(build, mirror / r2, trust, revision, lock, identity)
-            if os.path.lexists(mirror / github):
-                check_assets(mirror / github, source)
-            else:
+            if not os.path.lexists(mirror / github):
+                verify_feed(build, mirror / r2, trust, revision, lock, identity)
+                source = mirror / r2 / "metadata"
                 shutil.copytree(source, assets)
                 check_assets(assets, source)
                 assets.rename(mirror / github)
-            pointer.replace(current)
-            return blockers
-        if os.path.lexists(mirror / github):
-            raise FileExistsError(f"Release already exists: {mirror / github}")
-        objects = write_feed(
-            build / "release",
-            feed,
-            identity["board"],
-            identity["channel"],
-            identity["version"],
-            signing_home,
-        )
-        for name in MEDIA:
-            shutil.copyfile(build / name, feed / name)
-        objects.update(records(feed, MEDIA | SIGNED))
-        data, _ = metadata(build, objects, trust, revision, lock, identity)
-        assets.mkdir(parents=True)
-        for name, content in data.items():
-            (assets / name).write_bytes(content)
-        sign(assets, data, signing_home)
-        shutil.copytree(assets, feed / "metadata")
-        blockers = verify(build, candidate, trust, revision, lock, identity)
-        feed.rename(mirror / r2)
-        assets.rename(mirror / github)
+        else:
+            if os.path.lexists(mirror / github):
+                raise FileExistsError(f"Release already exists: {mirror / github}")
+            objects = write_feed(
+                build / "release",
+                feed,
+                identity["board"],
+                identity["channel"],
+                identity["version"],
+                signing_home,
+            )
+            for name in MEDIA:
+                shutil.copyfile(build / name, feed / name)
+            objects.update(records(feed, MEDIA | SIGNED))
+            data, _ = metadata(build, objects, trust, revision, lock, identity)
+            assets.mkdir(parents=True)
+            for name, content in data.items():
+                (assets / name).write_bytes(content)
+            sign(assets, data, signing_home)
+            shutil.copytree(assets, feed / "metadata")
+            verify(build, candidate, trust, revision, lock, identity)
+            feed.rename(mirror / r2)
+            assets.rename(mirror / github)
+        index = verify(build, mirror, trust, revision, lock, identity)
         pointer.replace(current)
-        return blockers
+        return index
 
 
 def main():
@@ -306,13 +304,19 @@ def main():
             check=True,
         )
         if args.action == "stage":
-            blockers = stage(
+            index = stage(
                 build, args.mirror, trust, args.signing_home, revision, lock, identity
             )
         else:
-            blockers = verify(build, args.mirror, trust, revision, lock, identity)
+            index = verify(build, args.mirror, trust, revision, lock, identity)
+        _, github, _ = layout(identity)
         print(f"Verified private release: {args.board}-{args.channel}-{args.version}")
-        for reason in blockers:
+        print(f"Revision: {index['revision']}")
+        print(f"Signed index: {args.mirror / github / 'index.json'}")
+        print("SHA-256:")
+        for path, info in sorted(index["files"].items()):
+            print(f"{info['sha256']}  {args.mirror / path}")
+        for reason in index["blockers"]:
             print(f"Redistribution blocked: {reason}")
 
 

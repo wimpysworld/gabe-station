@@ -24,35 +24,36 @@ During a check or stage the updater fetches only `SHA256SUMS`, `SHA256SUMS.gpg` 
 
 ## Rehearse a private release
 
-Use Nix with flakes and an `x86_64-linux` builder. The commands need Bash, GNU `sort` for version ordering, Python 3.11 or later and GnuPG (`gpg` and `gpgv`). Start a fresh shell at the root of a clean Git checkout. The URL points to the host from QEMU. The commands build and check local files without starting a server.
+Use one long-lived Gabe Station signing identity for normal releases. Keep its secret key in a dedicated GnuPG home with mode `0700`, outside the checkout, Nix store and mirror. Protect the key with a passphrase and keep an encrypted offline backup. Test that you can restore it. Never put secret material in commands, logs or release files.
+
+Obtain the binary public export independently of the mirror and check its fingerprint with the signer. Only the public export goes into the build. Never use the mirror's own `public.gpg` as the trust input.
+
+Use Nix with flakes and an `x86_64-linux` builder. The commands need Bash, GNU `sort` for version ordering, Python 3.11 or later and GnuPG (`gpg` and `gpgv`). Start a fresh shell at the root of a clean Git checkout. Use this disposable, unprotected key only for the rehearsal. The URL points to the host from QEMU. No server runs and nothing is uploaded.
 
 ```bash
 set -e
 work=$(mktemp -d /tmp/gabe.XXXXXXXX)
-for key in old new; do
-  mkdir -m 700 "$work/$key"
-  gpg --no-options --homedir "$work/$key" --batch --passphrase '' \
-    --quick-generate-key "Rehearsal $key" ed25519 sign 1d
-  gpg --no-options --homedir "$work/$key" --export > "$work/$key.gpg"
-done
-cat "$work/old.gpg" "$work/new.gpg" > "$work/both.gpg"
+mkdir -m 700 "$work/signer"
+gpg --no-options --homedir "$work/signer" --batch --pinentry-mode loopback \
+  --passphrase '' --quick-generate-key "Rehearsal" ed25519 sign 1d
+gpg --no-options --homedir "$work/signer" --export > "$work/trusted.gpg"
 
-rehearse() {
-  local args=(--board vm --channel development --version "$1"
-    --url http://10.0.2.2:8000 --mirror "$work/mirror" --trust "$work/$2.gpg")
-  python3 -B release/stage.py stage "${args[@]}" --signing-home "$work/$3"
-  python3 -B release/stage.py verify "${args[@]}"
-}
-rehearse 1 old old
-rehearse 2 both old
-rehearse 3 new new
+args=(--board vm --channel development --url http://10.0.2.2:8000/vm/development/current
+  --mirror "$work/mirror" --trust "$work/trusted.gpg")
+python3 -B release/stage.py stage "${args[@]}" --version 1 --signing-home "$work/signer"
+python3 -B release/stage.py stage "${args[@]}" --version 2 --signing-home "$work/signer"
 ```
 
-Use only these disposable signing homes. Keep them outside the checkout, Nix store and mirror. Supply a binary public export independently of the mirror. Never trust the mirror's own `public.gpg` to verify it. Use `-B` because Python's bytecode cache can make the checkout dirty between commands.
+Each `stage` command builds, signs and verifies one release. It checks both layouts in their final locations before switching `current`. It then prints the revision, signed index path, SHA-256 digest and path of each indexed file, and redistribution blockers. It does not update a guest. Use `-B` because Python's bytecode cache can make the checkout dirty between commands.
 
-For a separate rehearsal, replace `vm` with `bc250` or `development` with `testing` or `stable`. Each call uses `lib.buildRelease` to set the feed, trust and version before deriving the installer from the console. Verification uses the same commit, locked inputs, release arguments and public export to check the files against the Nix build.
+To check either version independently, use the same commit, locked inputs, release arguments and trusted public export. You do not need the signing home.
 
-The example switches the mirror after each release. It does not update a guest. To inspect the overlap before retirement, stop after `rehearse 2 both old`.
+```bash
+python3 -B release/stage.py verify "${args[@]}" --version 1
+python3 -B release/stage.py verify "${args[@]}" --version 2
+```
+
+For a separate rehearsal, replace `vm` with `bc250` or `development` with `testing` or `stable` in both the arguments and the URL. Each call uses `lib.buildRelease` to set the feed, trust and version before deriving the installer from the console.
 
 ### Inspect the mirror
 
@@ -64,9 +65,11 @@ Under `$work/mirror`, both layouts are local directories:
 
 Use increasing integers per board and channel. Staging checks version order with `sort --version-sort` and atomically replaces `r2/<board>/<channel>/current` only after verification. If staging stops after moving the feed but before switching `current`, repeat the same command with unchanged inputs. It verifies and reuses the signatures. If `current` already points to that version, use `verify` instead. Staging rejects equal and older versions.
 
-### Rotate the signing key
+### Replace the signing key
 
-Release 1 trusts only the old key. The old key signs release 2, which trusts both keys. Wait for release 2 to start and pass its trial before switching to release 3. The new key signs release 3, which trusts only the new key. A console still on release 1 cannot skip release 2.
+A planned handover needs the old signer. In a separate rehearsal, release 1 trusts only the old key. Concatenate the old and new binary public exports for `--trust` and sign release 2 with the old key. Wait for release 2 to start and pass its trial. Sign release 3 with the new key and supply only its public export. A console still on release 1 cannot skip release 2.
+
+If the old key is lost, restore it from a trusted backup before a planned handover. If no backup exists or the key is compromised, stop distribution. Do not rely on the old signer to establish new trust. Recover affected consoles with independently verified installation media that trusts the replacement key.
 
 To exercise those starts, run `nix build .#checks.x86_64-linux.update --print-build-logs` with KVM. The check uses its own local feeds and substitutes for Steam and Gamescope in QEMU. Release 1 refuses the new signature and release 3 refuses the old one. The private BC-250 build and signature checks do not test a board.
 
