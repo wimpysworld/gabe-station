@@ -1,8 +1,8 @@
 # Gaming Mode
 
-The console starts Steam directly. It has no desktop and asks for no password. On the first start, Steam asks for the language, the network and your account.
+The console starts Steam directly. It has no desktop and asks for no password. On the first start, Steam asks you to choose a language and time zone. It needs a network for sign-in.
 
-A console without a network also starts Steam. Nobody has recorded yet what Steam shows on a first start without a network.
+In a virtual machine without a network adapter, Steam showed **No networks found** after the language and time zone screens. Nobody has checked this on a BC-250.
 
 After you first sign in, restart the console. Gabe Station adds the shortcut the next time Steam starts. Look for **Gabe Station Control Centre** among the non-Steam games in your library.
 
