@@ -1,6 +1,7 @@
 """A failed release must leave the previous local feed available."""
 
 import json
+import shutil
 import subprocess
 import sys
 from contextlib import redirect_stdout
@@ -31,8 +32,8 @@ with TemporaryDirectory() as directory:
 
     for name in ("system", "installer", "release"):
         (build / name).mkdir(parents=True)
-    for name in ("disk.raw.zst", "installer.raw.zst"):
-        (build / name).write_text(name)
+    (build / "disk.raw.zst").write_text("disk")
+    (build / "installer.raw.zst").write_bytes(b"installer" * 1024)
     for part in ("store", "efi"):
         (build / f"release/gabe-station-vm-stable_2.{part}").write_text(part)
     trust = root / "trusted.gpg"
@@ -193,3 +194,76 @@ with TemporaryDirectory() as directory:
             audit.main()
         assert status.exception.code == 1
         assert "steam" in json.loads(output.getvalue())["blockers"]
+
+    target = root / "target"
+    offer = target / feed.parent / "current"
+    offer.parent.mkdir(parents=True)
+    offer.write_bytes(b"1\n")
+    args[1] = "transfer"
+    args.extend(["--target", str(target)])
+
+    def remove_part(command, **kwargs):
+        result = run(command, **kwargs)
+        if command[0] == "split":
+            first, _ = sorted(Path(command[-1]).parent.iterdir())
+            first.unlink()
+        return result
+
+    copyfile = shutil.copyfile
+
+    def corrupt(source, dest):
+        copyfile(source, dest)
+        if Path(dest).name == "disk.raw.zst":
+            with open(dest, "r+b") as disk:
+                disk.write(b"!")
+
+    with patch.object(sys, "argv", args), patch.object(stage, "PART_SIZE", 8192):
+        with patch.object(subprocess, "run", remove_part), check.assertRaises(OSError):
+            stage.main()
+        assert not (target / feed).exists()
+        assert offer.read_bytes() == b"1\n"
+        with patch.object(shutil, "copyfile", corrupt), check.assertRaises(ValueError):
+            stage.main()
+        assert not (target / feed).exists()
+        assert offer.read_bytes() == b"1\n"
+
+        # Losing the second rename must not replace the verified R2 objects on retry.
+        with (
+            patch.object(Path, "rename", interrupt),
+            check.assertRaises(InterruptedError),
+        ):
+            stage.main()
+        assert not (target / "github/vm-stable-2").exists()
+        assert offer.read_bytes() == b"1\n"
+        installed = (target / feed).stat()
+        stage.main()
+        assert (target / feed).stat().st_ino == installed.st_ino
+        with patch.object(audit, "inventory", return_value=inventory):
+            assert verify(build, target, trust, *provenance) == index
+        assert offer.read_bytes() == b"1\n"
+
+        disk = target / feed / "disk.raw.zst"
+        disk.write_bytes(b"wrong")
+        with check.assertRaises(ValueError):
+            stage.main()
+        assert disk.read_bytes() == b"wrong"
+        assert offer.read_bytes() == b"1\n"
+
+        other = root / "old.gpg"
+        other.write_bytes(
+            subprocess.check_output(["gpg", "--homedir", old, "--export"])
+        )
+        args[args.index("--trust") + 1] = str(other)
+        with check.assertRaises(subprocess.CalledProcessError) as failure:
+            stage.main()
+        assert failure.exception.cmd[0] == "gpgv"
+        args[args.index("--trust") + 1] = str(trust)
+        args[args.index("--channel") + 1] = "testing"
+        shutil.copytree(mirror / feed, mirror / "r2/vm/testing/2")
+        shutil.copytree(mirror / "github/vm-stable-2", mirror / "github/vm-testing-2")
+        offer = target / "r2/vm/testing/current"
+        offer.parent.mkdir(parents=True)
+        offer.write_bytes(b"1\n")
+        with check.assertRaisesRegex(ValueError, "identity"):
+            stage.main()
+        assert offer.read_bytes() == b"1\n"
