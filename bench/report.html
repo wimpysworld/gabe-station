@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board sessions | Gabe Station</title>
+<style>
+  body { margin: auto; max-inline-size: 60rem; padding: 1.5rem 4% 4rem; background: #1b1638; color: #faf9ff;
+    font: 1rem/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+  h1, h2, h3, p { margin: .3rem 0 }
+  h1 { font-size: 2rem }
+  h2 { font-size: 1.4rem }
+  h3 { font-size: 1.15rem }
+  header b, .status { color: #ffb938 }
+  .PASS, a, summary { color: #38d6f5 }
+  .FAIL { color: #ff82ab }
+  .meta, details, caption { font-size: .925rem; color: #d2cde9 }
+  article, section { border-block-start: 1px solid #655b8d; margin-block-start: 1.25rem; padding-block-start: .9rem }
+  .row, .targets { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1.5rem }
+  .targets { background: #2c2551; padding: .65rem 1rem; margin-block: .6rem }
+  .targets span { flex: 1 1 14rem }
+  summary { cursor: pointer; padding-block: .5rem }
+  a:hover, summary:hover { color: white; text-decoration: underline }
+  :focus-visible { outline: 3px solid #ffb938; outline-offset: 2px }
+  li { padding-inline-start: .5rem }
+  .matrix { overflow: auto }
+  .matrix:focus-within { scroll-snap-type: inline mandatory }
+  th a:focus-visible { scroll-snap-align: center }
+  table { inline-size: 100%; border-spacing: 0; text-align: end }
+  caption, tr > :first-child { text-align: start }
+  th, td { min-inline-size: 5rem; padding: .35rem .55rem; border-block-end: 1px solid #504670 }
+  tr > :first-child { min-inline-size: 9rem }
+  thead tr:first-child > *, tbody tr:nth-child(even) > * { background: #2c2551 }
+  tbody th { font-weight: 500 }
+  th a { display: inline-block; min-block-size: 1.5rem }
+  @media (max-width: 35rem) {
+    .row { display: block }
+    table { font-size: .875rem }
+    th, td { min-inline-size: 3.6rem; padding-inline: .15rem }
+    tr > :first-child { min-inline-size: 5.4rem }
+  }
+</style>
+</head>
+<body>
+<header>
+  <b>Gabe Station / BC-250</b>
+  <h1>Board sessions</h1>
+  <p>Progress does not establish physical acceptance. Review each board separately.</p>
+  {{if .Groups}}<a href="#replays">Compare replays</a>{{end}}
+</header>
+<main>
+{{range .Runs}}
+<article id="run-{{.Number}}">
+  <div class="row">
+    <h2>{{.Number}}. {{.Capture.Board}} / {{.Capture.Run}}</h2>
+    <strong class="status {{.Outcome}}">{{.Source}} · {{.Outcome}}</strong>
+  </div>
+  <p class="meta">{{.Capture.CapturedAt.UTC.Format "2006-01-02 15:04:05 UTC"}} · Release {{or .Capture.Release "unknown"}} · Profile {{or .Capture.Profile "unknown"}} · Physical acceptance: {{.Physical}}</p>
+  {{with .FirstFailure}}<p class="FAIL"><strong>First failure:</strong> {{template "event" .}}</p>{{end}}
+  <p><strong>Next:</strong> {{.Next}}</p>
+  <div class="targets">
+    <span>Cold boots <b>{{if .Observed "cold-boot"}}{{.ColdBoots}}{{else}}NOT RUN{{end}} / 50</b></span>
+    <span>Round trips <b>{{if .Observed "round-trip"}}{{.RoundTrips}}{{else}}NOT RUN{{end}} / 20</b></span>
+    <span>Continuous load <b>{{if .Observed "mixed-load"}}{{or .Load "unknown"}}{{else}}NOT RUN{{end}} / 8h</b></span>
+  </div>
+  <details>
+    <summary>Configuration and evidence for run {{.Number}} (observations: {{len .Events}})</summary>
+    {{with .Capture}}
+    <p><code>inventory.json</code> · BIOS {{or .BIOS "unknown"}} · Kernel {{or .Kernel "unknown"}} · Mesa {{or .Mesa "unknown"}} · Firmware {{or .LinuxFirmware "unknown"}}</p>
+    <p>Running kernel {{or .Diagnostics.Kernel "unknown"}} · Failed units: {{or .Diagnostics.FailedUnits "unknown"}}</p>
+    <p>Image SHA-256: <code>{{or .ImageSHA256 "unknown"}}</code></p>
+    {{end}}
+    {{if .Events}}
+    <p><code>observations.jsonl</code> in line order. Progress resets after a failure.</p>
+    <ol>{{range .Events}}<li>{{template "event" .}}</li>{{end}}</ol>
+    {{else}}<p>No observations recorded.</p>{{end}}
+  </details>
+</article>
+{{end}}
+<section>
+  <h2>Physical checks</h2>
+  <p>Display and sound, graphics, recovery, suspend and watchdog: NOT RUN.</p>
+  <p>Counts alone do not confirm cold starts, client and controller behaviour or load stability.</p>
+</section>
+{{if .Groups}}
+<section>
+  <h2 id="replays">Replay comparisons</h2>
+  <p>Result numbers follow the order of the supplied files. Compare only columns in the same table.</p>
+  <p class="meta">FPS is 1000 divided by mean frame time in ms. The 1% low uses the slowest 1% of frames, rounding the count up. Frame times use nearest ranks. For measurement methods, see each result's frameSource, clockMethod, temperatureMethod and powerMethod.</p>
+  {{range .Groups}}{{$base := index . 0}}{{$r := $base.Replay}}
+  <article>
+    <h3>{{$base.Capture.Board}} · {{$base.Run.Source}} · {{$r.Renderer}}</h3>
+    <p>{{if gt (len .) 1}}Matched replays{{else if $base.Eligible}}No matching replay{{else}}Unsuitable for comparison: check configuration, methods and frame coverage{{end}}</p>
+    <div class="matrix" role="region" tabindex="0" aria-label="Measurements from result {{$base.Number}} and any matches">
+      <table>
+        <caption>Duration (s): {{or $r.DurationSeconds "unknown"}} · Refresh (Hz): {{or $r.RefreshHz "unknown"}} · Ambient (°C): {{or $r.AmbientC "unknown"}} · Power limit (W): {{or $r.PowerLimitW "unknown"}}</caption>
+        <thead>
+          <tr><th scope="col">Evidence</th>{{range .}}<th scope="col">Result {{.Number}}<br><a href="#run-{{.Run.Number}}">Run {{.Run.Number}}</a></th>{{end}}</tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Frames</th>{{range .}}<td>{{or (len .FrameMS) "unknown"}}</td>{{end}}</tr>
+          <tr><th scope="row">Average / 1% low (FPS)</th>{{range .}}<td>{{with .Stats}}{{printf "%.2f / %.2f" .AverageFPS .Low1FPS}}{{else}}unknown{{end}}</td>{{end}}</tr>
+          <tr><th scope="row">Median / p95 / p99 (ms)</th>{{range .}}<td>{{with .Stats}}{{.MedianMS}} / {{.P95MS}} / {{.P99MS}}{{else}}unknown{{end}}</td>{{end}}</tr>
+          <tr><th scope="row">Sustained CPU / GPU (MHz)</th>{{range .}}<td>{{or .Replay.SustainedCPUMHz "unknown"}} / {{or .Replay.SustainedGPUMHz "unknown"}}</td>{{end}}</tr>
+          <tr><th scope="row">Peak CPU / GPU (°C)</th>{{range .}}<td>{{or .Replay.PeakCPUC "unknown"}} / {{or .Replay.PeakGPUC "unknown"}}</td>{{end}}</tr>
+          <tr><th scope="row">Mean / peak wall power (W)</th>{{range .}}<td>{{or .Replay.MeanWallW "unknown"}} / {{or .Replay.PeakWallW "unknown"}}</td>{{end}}</tr>
+        </tbody>
+      </table>
+    </div>
+  </article>
+  {{end}}
+</section>
+{{end}}
+</main>
+</body>
+</html>
+{{define "event"}}{{.Event}} · {{.Result}} · duration {{or .Duration "unknown"}} · save {{or .Save "unknown"}} · {{.ObservedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}{{end}}

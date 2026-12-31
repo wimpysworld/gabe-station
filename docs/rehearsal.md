@@ -133,6 +133,8 @@ The check uses its own probes, keys and releases. See [updates](updates.md) for 
 
 ### Capture a private run
 
+For a live board capture, prepare a separate test build with an authorised local shell for the player and a mount for the private volume. The stock Gaming Mode and maintenance screens provide neither a shell nor automatic mounting.
+
 From the checkout that contains this guide, build on the x86-64 Linux workstation with Go 1.26 or later. Copy the binary to a separate, encrypted volume that supports Unix permissions and execution. Use its mount point in place of `/mnt/private`.
 
 ```bash
@@ -381,3 +383,19 @@ Errors / GPU resets / save comparison / recovery / unsupported devices:
 ```
 
 Later comparisons are **NOT RUN**. The stock image exposes no experimental controls. On separately qualified builds, compare dynamic 512 MiB with 4, 6 and 8 GiB splits. Record allocation failures. Compare stock, partial and full unlock results per board, including live versus reboot isolation, individual pairs, combined load and cold recovery. Require correct results, reliable telemetry, persistent consent and rollback without loops. Leave untested combinations off. A VM result or a faster board does not qualify another board.
+
+### Review sessions offline
+
+Use the simulated capture, log and two replay results above. Write the report to the encrypted volume, not `/tmp`:
+
+```bash
+run=/mnt/private/rehearsal-01
+/mnt/private/gabe-bench report -out /mnt/private/rehearsal-01.html \
+  -run "$run" -result "$run/one.json" -result "$run/two.json"
+```
+
+Open `/mnt/private/rehearsal-01.html` with the browser's **Open File** command. The file works offline on its own. Expect a simulated **FAIL** for the first hang, **NOT RUN** for physical acceptance and two separate, unsuitable replays. Expand the evidence to check the inventory and numbered log entries.
+
+Repeat `-run` for each capture directory. Omit `-result` for a log-only report. The inventory in each result must match exactly one supplied inventory. The report checks replay conditions again, regardless of earlier comparisons. Keep the command with your private evidence. Result numbers follow the order of the `-result` arguments, so you can trace measurements to the original JSON without publishing paths or free text.
+
+To regenerate, run the command with a new output name. The tool refuses to overwrite a file. Review aliases and run names before sharing. Only a simulated series can show **PASS** automatically. Record physical decisions yourself against the [acceptance checklist](#physical-acceptance-record).
