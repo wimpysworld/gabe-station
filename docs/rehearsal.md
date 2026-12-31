@@ -170,6 +170,33 @@ If you need the full [redacted diagnostics](service.md#diagnostics), save them s
 (umask 077; set -C; gabectl diagnostics > /mnt/private/cold-01-diagnostics.txt)
 ```
 
+### Log a series offline
+
+Rehearse against the simulated capture above. Each command appends one observation except the last, which reads the log:
+
+```bash
+bench=/mnt/private/gabe-bench
+run=/mnt/private/rehearsal-01
+"$bench" log -run "$run" -event cold-boot -duration 24s -result returned -save intact
+"$bench" log -run "$run" -event cold-boot -result hang
+"$bench" log -run "$run" -event restart -duration 19s -result returned -save intact
+"$bench" log -run "$run" -event round-trip -result returned
+"$bench" log -run "$run" -event mixed-load -duration 4h -result interrupted
+"$bench" log -run "$run" -event mixed-load -duration 4h -result complete -save intact
+"$bench" log -run "$run"
+```
+
+Expect zero cold boots and round trips, four hours of load and the original hang. Physical acceptance stays **NOT RUN** for simulated or recorded runs and when the image digest or release is unknown.
+
+For a board series, point `-run` at the directory of the first capture, such as `/mnt/private/cold-01`. Check the board, image and release against that capture each time. Keep the fresh pre-restart captures separately. Start a new series if the board or build changes. If a boot fails before you can collect anything, log the failure on the workstation against the existing series.
+
+- Use `cold-boot` only after a full power-off. A `restart` breaks the streak. Time each boot until Gaming Mode accepts input. Record `returned` only after observing that response. Reopen the test save and record `intact` or `damaged`.
+- Count one `round-trip` only after opening Control Centre from Gaming Mode and returning to usable Gaming Mode.
+- For `mixed-load`, measure one continuous interval under the [load conditions below](#physical-acceptance-record). Use `complete` only for an uninterrupted interval with a save check. Durations never add together.
+- Stop on a failure. Use `-result hang`, `gpu-reset`, `storage-error`, `interrupted` or `failed`. Include elapsed time and save state when known. A failure or damaged save resets all counts. Keep the failed series and start a new one for a retry.
+
+The private `observations.jsonl` records the capture, UTC entry time and result in entry order. Durations are in nanoseconds. The counts show progress, not automatic acceptance.
+
 ### Prepare a separate signed update drill (NOT RUN)
 
 The retained 0.1.0 installer points to loopback and its signing key is gone. For update tests, start a separate [fresh build](#verify-or-rebuild). Generate new keys, define `release` and replace the calls starting at `action=verify` with these. Substitute the build host's fixed IPv4 address on the isolated bench network. Both images embed that address and the same fresh board key.
