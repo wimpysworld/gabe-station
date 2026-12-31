@@ -60,7 +60,7 @@ Under `$work/mirror`, both layouts are local directories:
 
 - `r2/<board>/<channel>/<version>/` holds `disk.raw.zst`, `installer.raw.zst`, the unchanged `.store` and `.efi` files and the signed checksums of that pair.
 - `metadata/` inside that directory contains `index.json` (revision, locked inputs, identity, object paths, sizes and hashes), `audit.json` and `public.gpg`. A separate detached signature covers the checksums of these three files.
-- `github/<board>-<channel>-<version>/` copies only the signed metadata. [GitHub requires each asset to be smaller than 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). The compressed BC-250 installer measured 5,943,561,959 bytes, above even the [R2 single-part limit](https://developers.cloudflare.com/r2/platform/limits/). The local layout keeps whole files.
+- `github/<board>-<channel>-<version>/` copies only the signed metadata. The [BC-250 rehearsal images](rehearsal.md#identify-the-candidate) exceed the GitHub asset limit. The [R2 layout](../cloudflare/README.md) keeps whole files and requires a multipart upload for the installer.
 
 Use increasing integers per board and channel. Staging checks version order with `sort --version-sort` and atomically replaces `r2/<board>/<channel>/current` only after verification. If staging stops after moving the feed but before switching `current`, repeat the same command with unchanged inputs. It verifies and reuses the signatures. If `current` already points to that version, use `verify` instead. Staging rejects equal and older versions.
 
