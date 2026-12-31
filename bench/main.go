@@ -22,7 +22,9 @@ func run(args []string) error {
 			return capture(args[1:])
 		case "log":
 			return logRun(args[1:])
+		case "benchmark":
+			return benchmark(args[1:])
 		}
 	}
-	return errors.New("usage: gabe-bench {capture|log} -h")
+	return errors.New("usage: gabe-bench {capture|log|benchmark} -h")
 }

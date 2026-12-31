@@ -325,6 +325,49 @@ Mark each run NOT RUN, PASS or FAIL. Record the date, operator, board alias, ima
 
 Run the stock baseline first. Use owned titles with reproducible scenes, for example Doom Eternal (Vulkan), The Witcher 3 (Direct3D 11 via DXVK) and Cyberpunk 2077 (Direct3D 12 via VKD3D-Proton). Verify the renderer in each run. Warm the shader cache, replay the same route three times and keep the raw frame times. Match cooling, ambient temperature, power limits and settings. Measure wall power with the same meter. If a sensor or frame capture is unavailable, record the gap.
 
+Keep three separate results per game. Use the capture for that exact configuration and save the first result without `-baseline`. Compare each later replay with the first. Never pool the samples.
+
+Rehearse on the workstation with the [simulated capture](#capture-a-private-run). These invented values test the import, not a board:
+
+```bash
+bench=/mnt/private/gabe-bench
+run=/mnt/private/rehearsal-01
+(
+  umask 077
+  set -C
+  printf '10\n10\n20\n40\n' > "$run/one.ms"
+  printf '10\n20\n10\n40\n' > "$run/two.ms"
+  printf '%s\n' '{
+    "hardware":"fixture A, 6 cores, 24 CUs, stock mask, 512 MiB, RADV",
+    "game":"Demo", "gameBuild":"1", "steamBranch":"stable", "steamBuild":"2",
+    "renderer":"dxvk", "proton":"10.0-1", "route":"bridge", "durationSeconds":0.08,
+    "resolution":"1920x1080", "refreshHz":60, "preset":"medium",
+    "scaling":"100%", "frameCap":"off", "sync":"off",
+    "cooling":"fixture fan at 1200 RPM", "ambientC":21, "powerLimitW":120,
+    "frameSource":"fixture export, one interval per frame",
+    "clockMethod":"fixture monitor, mean of evenly spaced readings",
+    "sustainedCPUMHz":3000, "sustainedGPUMHz":null,
+    "temperatureMethod":"fixture monitor, maximum over route",
+    "peakCPUC":60, "peakGPUC":null,
+    "meter":"fixture A", "powerMethod":"manual, meter average and maximum over route",
+    "meanWallW":90, "peakWallW":110
+  }' > "$run/demo.json"
+)
+"$bench" benchmark -run "$run" -input "$run/demo.json" -frames "$run/one.ms" -out "$run/one.json"
+"$bench" benchmark -run "$run" -input "$run/demo.json" -frames "$run/two.ms" \
+  -baseline "$run/one.json" -out "$run/two.json"
+```
+
+Expect 50 average FPS, 25 FPS for the 1% low and `null` GPU readings. Both results say `unsuitable` because this simulated capture lacks an image digest.
+
+- For each real replay prepare a fresh input file. Set `renderer` to `vulkan` (native Vulkan), `dxvk` (Direct3D 11) or `vkd3d-proton` (Direct3D 12). Record the Proton version or `native` for a native client without Proton. Include board revision, active cores, CU mask and count, memory split and driver in `hardware`.
+- Export the frame-time column in order, one positive finite value per frame in milliseconds, without a header or units. Do not use periodic FPS samples. Name the tool and export method in `frameSource`. Omit `-frames` if unavailable. The ordered samples and statistics then stay `null`.
+- Set `durationSeconds` to the length of the replay. The sum of the frame times must be within 1% of that duration. The tool rounds the sum and both limits to the nearest nanosecond and accepts both limits. An export outside this range keeps its samples and statistics but is `unsuitable`, including as a baseline.
+- Give the source, sampling interval and calculation for each reading, including manual readings. Measure sustained clocks over the route, not boost limits. Use the same wall meter. Omit missing readings or use `null`, never a placeholder zero.
+- The tool divides 1000 by the mean frame time for average FPS. For the 1% low it uses only the slowest 1% of frames, rounding the count up. Median, p95 and p99 are nearest ranks in ascending milliseconds.
+
+Each new private JSON file embeds the inventory, including source, simulation status and profile. The command refuses to overwrite a result. `matched` requires the same known configuration, provenance, replay conditions and measurement methods. Unknown conditions, missing frame times or differences make a direct comparison `unsuitable`. A complete run without a baseline says `not compared`. Matching does not establish physical performance. Keep the original exports and review all text before sharing.
+
 ```text
 Run / date / evidence / PASS, FAIL or NOT RUN:
 Board revision / BIOS / image SHA-256 / kernel / Mesa / firmware:
