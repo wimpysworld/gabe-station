@@ -121,6 +121,8 @@ func (m *Model) actions(page Page) []Action {
 			switch {
 			case powerOff:
 				description = "After a full power-off, hold Space at startup and choose (Safe)."
+			case s.Qualification.Busy():
+				description = "Wait for the current operation to finish."
 			case releaseChange:
 				description = "The next start must use the running release."
 			case s.CPU != nil && s.CPU.Active == 6:

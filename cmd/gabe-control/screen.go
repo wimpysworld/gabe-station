@@ -54,7 +54,7 @@ func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebite
 	if m.Confirm != nil {
 		v.confirm(*m.Confirm)
 	}
-	v.prompts(m)
+	c.prompts(v)
 }
 
 // The updater reports one word followed by the release, where applicable.
@@ -340,6 +340,10 @@ func (c *centre) releaseNotes(v canvas) {
 func (c *centre) diagnostics(v canvas) {
 	if c.model.Report == "" {
 		v.label("Console report", 422, 266, 752, 28, 680, white, text.AlignStart)
+		if !c.model.Menu && c.model.Err != nil {
+			v.label("Report unavailable. Try again or return to the menu.", 422, 320, 752, 22, 480, soft, text.AlignStart)
+			return
+		}
 		v.label("Read system details and logs from this console.", 422, 320, 752, 22, 480, soft, text.AlignStart)
 		v.label("The service removes private data. Check before sharing.", 422, 356, 752, 22, 480, soft, text.AlignStart)
 		v.label(c.model.Status.Summary().Advice, 422, 428, 752, 22, 570, cyan, text.AlignStart)
@@ -439,7 +443,8 @@ func (v canvas) confirm(a control.Action) {
 	v.label(confirm, 820, 446, 288, 24, 670, accept, text.AlignCenter)
 }
 
-func (v canvas) prompts(m *control.Model) {
+func (c *centre) prompts(v canvas) {
+	m := c.model
 	v.box(v.rect(0, 642, 1280, 78), 0, ink)
 	move, selectLabel, back := "Navigate", "Select", "Back"
 	switch {
@@ -448,7 +453,16 @@ func (v canvas) prompts(m *control.Model) {
 	case m.Menu:
 		selectLabel, back = "Open", "Exit"
 	case m.Page == control.Diagnostics:
-		move, selectLabel = "Scroll", "Refresh"
+		move, selectLabel = "", ""
+		if len(c.lines) > visibleLines {
+			move = "Scroll"
+		}
+		if m.Online && !m.Busy {
+			selectLabel = "Refresh"
+			if m.Err != nil {
+				selectLabel = "Retry"
+			}
+		}
 	case len(m.Actions) == 0:
 		move, selectLabel = "", ""
 	default:

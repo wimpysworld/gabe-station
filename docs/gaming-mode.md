@@ -138,6 +138,14 @@ An earlier experiment used commit `ff408d6` with local guest overrides, NixOS `2
 
 For each run, record the image revision, guest and client versions, QEMU, Gamescope, controller and game versions where available. Keep account details private. For a failure, record the starting state, steps, expected result and what happened instead.
 
+### Controller focus in the Control Centre
+
+In QEMU, the real Steam client stayed at sign-in. The tester launched `gabe-control` directly with `systemd-run --user`. To give the Control Centre focus, the tester manually set the X properties for the Gamescope base layer window and `STEAM_GAME`. This run did not test the library shortcut after sign-in.
+
+- With a virtual Xbox 360 controller, the tester cancelled the first staging prompt and confirmed the second. The controller disconnected at 7% and reconnected at 37%. **Stage update** kept focus, the job ID stayed the same and the journal recorded one start of the staging unit.
+- The tester cancelled the restart. Release 1 kept running with release 2 staged. In **Diagnostics**, the D-pad scrolled the report from line 1 to line 4. Pressing <kbd>B</kbd> twice returned focus to Steam automatically. The D-pad moved the selection on the sign-in screen.
+- On the maintenance screen, opening the Control Centre needs a keyboard. Pressing <kbd>C</kbd> opened it in Gamescope without Steam. The tester used the controller to cancel a rollback and pressed <kbd>B</kbd> to return to maintenance.
+
 ### Checks on hardware
 
 These checks still need a BC-250 or another computer with an AMD graphics processor:
