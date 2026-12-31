@@ -73,9 +73,21 @@ If the old key is lost, restore it from a trusted backup before a planned handov
 
 To exercise those starts, run `nix build .#checks.x86_64-linux.update --print-build-logs` with KVM. The check uses its own local feeds and substitutes for Steam and Gamescope in QEMU. Release 1 refuses the new signature and release 3 refuses the old one. The private BC-250 build and signature checks do not test a board.
 
+### Transfer a release locally
+
+After verification, copy one signed version into a separate directory. Use the same release arguments and an independent public export outside both directories. This step needs neither the build nor the signing home.
+
+```bash
+python3 -B release/stage.py transfer "${args[@]}" --version 2 --target "$work/target"
+```
+
+The command reads back the R2 objects and GitHub assets, checks both signatures and compares the files with the signed source. For objects above 5,363,466,240 bytes, GNU `split` makes temporary parts. Allow space for the parts and the reassembled file. The command never changes `current`.
+
+After an interruption, repeat the command. It copies incomplete objects again and verifies existing version directories without overwriting them. If a final object differs, keep it for inspection and retry with a fresh target.
+
 ### What blocks redistribution
 
-`stage` and `verify` exit zero for a verified **private** release even when they print `Redistribution blocked`. Read `metadata/audit.json` for both runtime closures, the installer payload and the obligations in [licences.json](../release/licences.json). For a Nix build directory with the `system` and `installer` roots, `python3 -B release/audit.py BUILD` prints the report and exits 1 for unresolved rights. Missing or stale evidence, unexpected compatibility tools or signs of Steam account data fail the inventory and stop staging.
+`stage`, `verify` and `transfer` exit zero for a verified **private** release even when they print `Redistribution blocked`. Read `metadata/audit.json` for both runtime closures, the installer payload and the obligations in [licences.json](../release/licences.json). For a Nix build directory with the `system` and `installer` roots, `python3 -B release/audit.py BUILD` prints the report and exits 1 for unresolved rights. Missing or stale evidence, unexpected compatibility tools or signs of Steam account data fail the inventory and stop staging.
 
 Keep both builds private. The BC-250 bootstrap contains the Steam client, not just a launcher. Distribution rights remain unresolved for the client and Valve artwork. The Linux firmware collection lacks notices and has unresolved source obligations. The VM uses substitutes, but both builds still need a review of sources, notices and assets. The reviewed builds contain no Proton payload.
 
