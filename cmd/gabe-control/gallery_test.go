@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -34,25 +35,11 @@ type galleryClient struct {
 func (c galleryClient) Status() (station.Status, error) { return c.status, c.statusErr }
 
 func (c galleryClient) Call(method string, _ ...string) (string, error) {
-	if method == "Diagnostics" {
-		return `Gabe Station
-Running release: 2
-Next start: 2
-Previous release: 1
-Profile: safe
-
-Simulated hardware
-Board: BC-250
-CPU cores: 6
-CPU temperature: 50 °C
-GPU temperature: 56 °C
-Fan speed: 1800 RPM
-
-System log
-Console service ready
-Update check complete: release 3 available`, nil
+	if c.callErr != nil || method != "Diagnostics" {
+		return "", c.callErr
 	}
-	return "", c.callErr
+	data, err := json.MarshalIndent(c.status, "", "  ")
+	return fmt.Sprintf("== status\n%s\n== next step\n%s\n", data, c.status.Summary().Advice), err
 }
 
 type galleryScene struct {
@@ -64,7 +51,12 @@ type galleryScene struct {
 func galleryScenes() []galleryScene {
 	base := station.Status{
 		Release: "2", Next: "2", Previous: "1", Update: "available 3", Profile: "safe",
-		Profiles: map[string]string{"safe": "Factory settings", "balanced": "Simulated higher clock"},
+		Simulated:    true,
+		Storage:      &station.Storage{TotalBytes: 455 << 30, AvailableBytes: 749 << 27},
+		FailedUnits:  new(uint32),
+		ReleaseNotes: "Simulated: Fixes a problem when reading game storage on startup.\nThe console now shows more details when a network service fails.",
+		UpdateNotes:  "Simulated: Games now resume faster after a full system shutdown.\nChecks for a new release at startup and when you return to play.",
+		Profiles:     map[string]string{"safe": "Factory settings", "balanced": "Simulated higher clock"},
 		Tests: map[string]string{
 			"load": "Simulated load", "memory-4": "Simulate 4096 MiB with 16 GiB of disk swap",
 			"memory-512-dynamic": "Simulate 512 MiB dynamic with 16 GiB of disk swap",
@@ -114,11 +106,24 @@ func galleryScenes() []galleryScene {
 	client.statusErr = errors.New("Console service unavailable")
 	add(control.Overview, "Service disconnected")
 	client.statusErr = nil
-	client.status = station.Status{Release: "2", Profile: "safe"}
+	client.status = station.Status{Release: "2", Profile: "safe", Simulated: true}
 	add(control.Overview, "Missing releases")
 	client.status = base
-	client.status.Trial, client.status.Update = true, "unconfirmed 2"
+	client.status.Storage, client.status.FailedUnits = nil, nil
+	add(control.Overview, "Readings unavailable")
+	add(control.Diagnostics, "Readings unavailable")
+	client.status = base
+	client.status.Storage = &station.Storage{TotalBytes: base.Storage.TotalBytes}
+	add(control.Overview, "Full storage")
+	add(control.Diagnostics, "Full storage")
+	client.status = base
+	client.status.FailedUnits = new(uint32(2))
+	add(control.Overview, "Failed units")
+	add(control.Diagnostics, "Failed units")
+	client.status = base
+	client.status.Trial, client.status.Update, client.status.UpdateNotes = true, "unconfirmed 2", ""
 	add(control.Overview, "Trial")
+	add(control.Diagnostics, "Trial")
 	staged := base
 	staged.Next, staged.Previous, staged.Update = "3", "2", "staged 3"
 	staged.Job = &station.Job{Operation: "stage", State: station.Done, Result: staged.Update}
@@ -130,10 +135,14 @@ func galleryScenes() []galleryScene {
 	add(control.Updates, "Check", open)
 	add(control.Updates, "Waiting", open, confirm)
 	add(control.Updates, "Stage confirmation", open, down, confirm)
-	client.callErr = errors.New("Permission denied")
+	client.status.ReleaseNotes, client.status.UpdateNotes = "", ""
+	add(control.Updates, "Notes unavailable", open, down)
+	client.status = base
+	client.callErr = errors.New("you are not authorised to do this")
 	add(control.Updates, "Request failed", open, confirm)
+	add(control.Diagnostics, "Report denied", open)
 	client.callErr = nil
-	client.status.Update = "downloading 3"
+	client.status.Update, client.status.UpdateNotes = "downloading 3", ""
 	client.status.Job = &station.Job{Operation: "stage", State: station.Running, Progress: -1}
 	add(control.Updates, "Unknown progress", open, down)
 	client.status.Job = &station.Job{Operation: "stage", State: station.Running, Progress: 60}
@@ -143,12 +152,14 @@ func galleryScenes() []galleryScene {
 	client.status.Job = &station.Job{Operation: "stage", State: station.Failed, Result: client.status.Update}
 	add(control.Updates, "Staging failed", open, down)
 	client.status = staged
+	add(control.Updates, "Staged notes", open, down, down)
 	add(control.Updates, "Restart confirmation", open, down, down, confirm, control.Right)
 
 	client.status = base
 	add(control.Recovery, "Menu")
 	add(control.Recovery, "Rollback confirmation", open, confirm, control.Right).SetConnected(false)
 	client.status.Next, client.status.Previous, client.status.Update = "1", "", "rejected 2"
+	client.status.UpdateNotes = ""
 	client.status.Job = &station.Job{Operation: "rollback", State: station.Done, Result: client.status.Update}
 	add(control.Recovery, "Rollback scheduled", open)
 	client.status = base
