@@ -131,6 +131,45 @@ The check uses its own probes, keys and releases. See [updates](updates.md) for 
 3. Prepare a keyboard, USB controller, wired network, TV, display cable and adapter, external power meter and independent temperature and fan monitoring. Record shutdown limits for this cooler and supply before applying load. Shut down immediately on a stalled fan, missing telemetry or a temperature or power limit breach. Do not wait for recovery if cooling fails. Stop the run on wrong answers, a reset or corruption. Record missing data as unknown, never zero.
 4. Disconnect valuable drives. Bring a spare USB stick, a disposable SSD (64 GiB or larger), a second SSD of identical byte capacity for restore and encrypted backup space. Allow room for the games on both disks. On a Linux workstation run `lsblk -d -o PATH,MODEL,SERIAL,SIZE,TRAN` before and after insertion. Match the physical label and serial number twice. If identification is ambiguous, stop.
 
+### Capture a private run
+
+From the checkout that contains this guide, build on the x86-64 Linux workstation with Go 1.26 or later. Copy the binary to a separate, encrypted volume that supports Unix permissions and execution. Use its mount point in place of `/mnt/private`.
+
+```bash
+CGO_ENABLED=0 go build -o /mnt/private/gabe-bench ./bench
+```
+
+Rehearse without a console. These files stand in for `gabectl status --json`, `gabectl diagnostics` and `/etc/gabe-station/bc250.json`:
+
+```bash
+sample=$(mktemp -d)
+status='{"release":"1","profile":"safe","qualification":{}}'
+printf '%s\n' "$status" > "$sample/status.json"
+printf '%s\n' '== status' "$status" '== bios_version' 'P3.00' '== kernel' '6.18.71' > "$sample/diagnostics.txt"
+printf '%s\n' '{"kernel":"6.18.71","mesa":"26.3.3","linux-firmware":"20261224"}' > "$sample/bc250.json"
+/mnt/private/gabe-bench capture -source simulated -input "$sample" \
+  -out /mnt/private -board blue -run rehearsal-01
+```
+
+For a live VM use `-source simulated` without `-input`. For a replay of saved observations use `-source recorded -input DIR` with the same file names. The board file is optional for both. Never label a rehearsal as physical.
+
+For a replay, `source` stays `recorded`. A VM's `qualification` object or a true `simulated` flag marks the capture as simulated and rules out `-source physical`. Without either field, a replay has `simulated: null`, not evidence of a physical run.
+
+**On the board only (NOT RUN)**, mount the volume and run this as the local player **before each restart**. Supply the verified SHA-256 of the compressed image used for this run. Omit `-sha256` if unknown. Use invented aliases, never serial numbers, account names or hostnames.
+
+```bash
+/mnt/private/gabe-bench capture -source physical -out /mnt/private \
+  -board blue -run cold-01 -sha256 "$image_sha256"
+```
+
+Use a new run name each time. The command refuses an existing directory. Check `<run>/inventory.json` for the source, UTC capture time, release, profile, BIOS and packaged versions. Missing or unrecognised values are `null`. The command records the release and profile only when each value matches the first `== status` section in the redacted diagnostics. The diagnostic extract records the BIOS date, running kernel and failed unit count. It omits raw status, logs and free text.
+
+If you need the full [redacted diagnostics](service.md#diagnostics), save them separately before restart. Keep them private. Review **all** files manually for remaining identifiers and secrets before sharing. Unmount the volume before removal.
+
+```bash
+(umask 077; set -C; gabectl diagnostics > /mnt/private/cold-01-diagnostics.txt)
+```
+
 ### Prepare a separate signed update drill (NOT RUN)
 
 The retained 0.1.0 installer points to loopback and its signing key is gone. For update tests, start a separate [fresh build](#verify-or-rebuild). Generate new keys, define `release` and replace the calls starting at `action=verify` with these. Substitute the build host's fixed IPv4 address on the isolated bench network. Both images embed that address and the same fresh board key.
