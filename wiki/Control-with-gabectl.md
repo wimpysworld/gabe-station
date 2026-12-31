@@ -4,7 +4,7 @@
 
 | Command | Effect |
 | --- | --- |
-| `gabectl status` | Shows the releases, the hardware profile, the tests and the newest job |
+| `gabectl status` | Shows game storage, failed units, releases, the hardware profile, tests and the newest job |
 | `gabectl check` | Looks for a newer release |
 | `gabectl stage` | Installs it beside the running release. The console does not restart |
 | `gabectl restart <release>` | Restarts into the release that the status shows as `Next` |
@@ -19,6 +19,15 @@
 - A job continues when you stop `gabectl`. Run the same command again to follow it.
 - Everyone can read the status. Only root and the player at the console can use the other commands, so they do not work over SSH as the player.
 - The status works without a network.
+
+## Check storage and startup
+
+Open **Overview** in the Control Centre or run `gabectl status`. **Game storage** shows how much space you can use on the drive that holds games and saves. In a virtual machine (VM), the hardware is simulated. The space and failed units belong to the VM, not the computer running it.
+
+- **0 B free** means the drive is full. Free space in Steam under **Settings > Storage**. Do not delete saves.
+- **On trial** means the console is still [checking a new release](Updates-and-recovery#a-new-release-is-on-trial). Wait for the checks to finish.
+- **Unavailable** means the console could not read a value. It does not mean zero or a successful check.
+- **Failed units** counts system tasks that failed. If the count is above zero or a reading is unavailable, open **Diagnostics** or run `gabectl diagnostics` before restarting. The report lists failed units and logs from this start.
 
 ## Hardware profiles
 

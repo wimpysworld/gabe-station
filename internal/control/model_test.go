@@ -3,6 +3,7 @@ package control
 import (
 	"errors"
 	"image"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -46,6 +47,36 @@ func start(s *fakeService) (*Model, func()) {
 	}
 	poll()
 	return m, poll
+}
+
+func TestOverviewDistinguishesMissingReadings(t *testing.T) {
+	s := station.Status{Release: "1"}
+	missing := s.Summary()
+	if missing.Boot != "Unavailable" || missing.Storage != "Unavailable" || missing.FailedUnits != "Unavailable" {
+		t.Fatalf("missing readings look conclusive: %+v", missing)
+	}
+
+	s.Next = "1"
+	s.Storage = &station.Storage{TotalBytes: 2 << 30, AvailableBytes: 4096}
+	s.FailedUnits = new(uint32)
+	normal := s.Summary()
+	if normal.Boot != "Confirmed" || normal.FailedUnits != "0" || !strings.Contains(normal.Storage, "KiB free") {
+		t.Fatalf("usable space or zero failures lost: %+v", normal)
+	}
+	s.Storage.AvailableBytes = 0
+	if full := s.Summary(); !strings.HasPrefix(full.Storage, "0 B free") || full.Advice == normal.Advice {
+		t.Fatalf("full disk not reported: %+v", full)
+	}
+	s.Storage.AvailableBytes = 4096
+	s.Trial = true
+	if trial := s.Summary(); trial.Boot != "On trial" || trial.Advice == normal.Advice {
+		t.Fatalf("trial appears confirmed: %+v", trial)
+	}
+	s.Trial = false
+	*s.FailedUnits = 2
+	if fault := s.Summary(); fault.FailedUnits != "2" || fault.Advice == normal.Advice {
+		t.Fatalf("failed units not reported: %+v", fault)
+	}
 }
 
 func TestControllerReachesEveryPage(t *testing.T) {

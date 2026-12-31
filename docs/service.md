@@ -23,6 +23,21 @@
 - An incompatible change needs a new interface name, `world.wimpys.GabeStation2`.
 - No method takes a path, a command or the address of a feed. A name must be one that the image contains.
 
+## Offline status
+
+`Status()` and `gabectl status --json` include these local readings:
+
+| Field | Meaning |
+| --- | --- |
+| `storage.totalBytes` | Capacity of the file system that holds `/home/player`, not a system slot |
+| `storage.availableBytes` | Space available to the player, excluding reserved blocks. Zero means full |
+| `failedUnits` | Number of failed system units from systemd. Only the authorised report lists them |
+| `simulated` | The VM simulates the hardware. Space and failed units come from the guest |
+
+The service returns `null` for `storage` if it cannot verify the mount or read its capacity. A failed systemd query gives `failedUnits: null`, not zero. A false `trial` alone does not prove confirmation. The clients also check that the running release appears among the available boot entries.
+
+These readings do not affect [release confirmation](updates.md#trial-of-a-new-release). Only `Diagnostics()` collects logs.
+
 ## Jobs
 
 - Only one job runs at a time. The same request returns the running job, and a different one gets `Busy`.

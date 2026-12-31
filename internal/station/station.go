@@ -117,6 +117,12 @@ func (q Qualification) Profile() string {
 	}
 }
 
+// Storage describes the file system shared by games and saves.
+type Storage struct {
+	TotalBytes     uint64 `json:"totalBytes"`
+	AvailableBytes uint64 `json:"availableBytes"`
+}
+
 // Status is what the console knows without a network.
 type Status struct {
 	// Release runs now, Next starts after a restart, and Previous is the target of a rollback.
@@ -135,6 +141,62 @@ type Status struct {
 	Graphics      *Graphics         `json:"graphics,omitempty"`
 	Qualification *Qualification    `json:"qualification,omitempty"`
 	Job           *Job              `json:"job,omitempty"`
+	Simulated     bool              `json:"simulated"`
+	Storage       *Storage          `json:"storage"`
+	FailedUnits   *uint32           `json:"failedUnits"`
+}
+
+// Summary is the offline information that both clients show to the player.
+type Summary struct {
+	Boot, Storage, FailedUnits, Advice string
+}
+
+// Summary keeps missing readings distinct from a full disk or a confirmed release.
+func (s Status) Summary() Summary {
+	const missing = "Unavailable"
+	result := Summary{Boot: missing, Storage: missing, FailedUnits: missing}
+	switch {
+	case s.Trial:
+		result.Boot = "On trial"
+	case s.Release != "" && s.Next != "" && (s.Next == s.Release || s.Previous == s.Release):
+		result.Boot = "Confirmed"
+	case s.Release != "" && s.Update == "rejected "+s.Release:
+		result.Boot = "Rejected"
+	}
+	if disk := s.Storage; disk != nil {
+		result.Storage = capacity(disk.AvailableBytes) + " free of " + capacity(disk.TotalBytes)
+	}
+	if s.FailedUnits != nil {
+		result.FailedUnits = fmt.Sprint(*s.FailedUnits)
+	}
+	switch {
+	case s.FailedUnits != nil && *s.FailedUnits > 0:
+		result.Advice = "Check the failed units before restarting."
+	case s.Storage != nil && s.Storage.AvailableBytes == 0:
+		result.Advice = "Free space in Steam under Settings > Storage."
+	case s.Trial:
+		result.Advice = "Wait for the release checks to finish."
+	case result.Boot == missing || s.Storage == nil || s.FailedUnits == nil:
+		result.Advice = "Check the missing readings before restarting."
+	default:
+		result.Advice = "Review the report before sharing it."
+	}
+	return result
+}
+
+func capacity(bytes uint64) string {
+	if bytes < 1024 {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	n := float64(bytes) / 1024
+	unit := "KiB"
+	for _, next := range []string{"MiB", "GiB", "TiB"} {
+		if n < 1024 {
+			break
+		}
+		n, unit = n/1024, next
+	}
+	return fmt.Sprintf("%.1f %s", n, unit)
 }
 
 // Client calls the service.

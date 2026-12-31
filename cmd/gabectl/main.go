@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,7 +16,7 @@ import (
 
 const usage = `Usage: gabectl <command>
 
-  status [--json]      Show the releases, the profile and the newest job
+  status [--json]      Show releases, game storage, failed units, profile and job
   check                Look for a newer release
   stage                Install the newest release in the free slot
   restart <release>    Restart into the release that status shows as next
@@ -133,18 +134,21 @@ func follow(client *station.Client, id string) error {
 }
 
 func show(status station.Status) {
-	trial := ""
-	if status.Trial {
-		trial = " (on trial)"
+	summary := status.Summary()
+	if status.Simulated {
+		fmt.Println("VM:        Simulated hardware")
 	}
-	fmt.Printf("Release:   %s%s\n", status.Release, trial)
-	fmt.Printf("Next:      %s\n", status.Next)
+	fmt.Printf("Release:   %s (%s)\n", status.Release, strings.ToLower(summary.Boot))
+	fmt.Printf("Next:      %s\n", cmp.Or(status.Next, "Unavailable"))
 	if status.Previous != "" {
 		fmt.Printf("Previous:  %s\n", status.Previous)
 	}
 	if status.Update != "" {
 		fmt.Printf("Update:    %s\n", status.Update)
 	}
+	fmt.Printf("Game storage: %s\n", summary.Storage)
+	fmt.Printf("Failed units: %s\n", summary.FailedUnits)
+	fmt.Printf("%s Run gabectl diagnostics for details.\n", summary.Advice)
 	if c := status.Cooling; c != nil && c.Reason != "" {
 		fmt.Printf("Cooling:   %s (simulated)\n", c.Reason)
 	}
