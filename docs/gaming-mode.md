@@ -76,13 +76,32 @@ Jovian supports only `nixos-unstable`, and its module stops the evaluation on 26
 | Remove `PATH` from the `gamescope-session` user service | NixOS sets a short `PATH` that hides the programs of the system |
 | Turn off `services.orca` and `services.speechd` | Voices for the desktop screen reader take 645 MiB |
 | Remove the swap limits of `earlyoom` | It stops at every start when the console has no swap |
-| Turn off `enableAutoMountUdevRules`, `enableZram` and `enableDefaultCmdlineConfig` in `jovian.steamos` | They bring Steam Deck firmware tools, compressed swap that crashes some BC-250 boards, and kernel settings for Valve's hardware |
+| Turn off `enableAutoMountUdevRules`, `enableZram` and `enableDefaultCmdlineConfig` in `jovian.steamos` | They enable automatic SD card mounts, compressed swap that crashes some BC-250 boards, and kernel settings for Valve's hardware |
+| Remove `[update_bios]` and `[update_dock]` from the patched `platform.toml` of `steamos-manager` | These actions pull in Steam Deck BIOS and controller firmware, Renesas tools and the dock updater even with the hardware modules off |
 | Turn off the `galileo-mura-extractor` wrapper | It runs as root, and only the screen of the Steam Deck OLED needs it |
 | Limit how often the client and the compositor start, then open the maintenance screen | No candidate leaves a repeated failure |
 | Let `logind` handle the power button, except while Gaming Mode runs | Jovian leaves the button to Steam, so it would do nothing on the maintenance screen |
 | Remove the clean-up in `gamescope-session` | It deletes installed games without a question when less than 500 MB is free |
 | Remove `-w 1280 -h 800` from the Gamescope command | It is the size of the Steam Deck screen |
 | Replace `holo-update` in `jovian-stubs` | The console has no Nix profile, so it always asks for a restart. The replacement is the adapter below |
+
+### Steam Deck firmware
+
+`nix why-depends` traced `steamdeck-firmware` and `jupiter-dock-updater-bin` to SteamOS Manager. It still uses `jupiter-hw-support` to trim and format storage. The session keeps `holo-polkit-helpers`. The `jupiter-biosupdate` and `jupiter-dock-updater` scripts in `jovian-stubs` print messages and do not update hardware.
+
+These are byte counts for ordinary BC-250 builds at `34ba2ce`, before and after removing the two actions. The closure sizes come from `nix path-info -S`. The other rows give file sizes. The Steam bootstrap digest stayed the same.
+
+| Output | Before | After | Bytes saved |
+| --- | ---: | ---: | ---: |
+| Console closure | 6,916,677,880 | 6,833,174,584 | 83,503,296 |
+| Installer closure | 9,931,300,216 | 9,815,753,912 | 115,546,304 |
+| SquashFS store | 2,926,776,320 | 2,894,733,312 | 32,043,008 |
+| Compressed disk | 2,960,192,556 | 2,928,523,351 | 31,669,205 |
+| Compressed installer | 5,943,628,968 | 5,879,763,712 | 63,865,256 |
+
+Both system slots still reserve 12 GiB each. The smaller downloads give no extra space for games.
+
+With the same SteamOS Manager override, real Steam updated itself and reached sign-in under Gamescope in a disposable QEMU guest. The tester ran the Settings adapter as the player against a private feed. It reported `available 2`, printed progress, staged the signed update and returned `staged 2` with exit code 8 on the next check. Steam kept focus. This run did not test the signed-in Settings screen or a physical board.
 
 ## Updates from Steam Settings
 

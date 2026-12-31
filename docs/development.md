@@ -114,6 +114,8 @@ nix log .#checks.x86_64-linux.bc250
 
 The check passed for `x86_64-linux` and `i686-linux`. It checks that both use the same Mesa version and that each loader resolves the dependencies of RADV, RadeonSI and Gamescope WSI. It also checks the firmware files, kernel module versions and 32-bit support. Steam uses Valve's Proton by default. The check verifies prerequisites such as `ntsync`, not gameplay. The QEMU tests use substitutes and nobody has run Gabe Station on a BC-250.
 
+When building the BC-250 system or its installer, NixOS checks `system.forbiddenDependenciesRegexes` and rejects [Steam Deck firmware and the dock updater](gaming-mode.md#steam-deck-firmware), even as indirect dependencies. This check excludes `system.extraDependencies`, so review those paths separately.
+
 The board uses Linux 6.18 LTS and Mesa from the locked nixpkgs. It takes only packages from `bc250-nixos`, not its service settings. The image records versions and source revisions in `/etc/gabe-station/bc250.json`.
 
 Only the HDMI-CEC package comes from MastaG's CachyOS sources. The image omits the kernel and Mesa patches. Mesa patch `0001` re-enables a broken asynchronous queue on the BC-250 GPU that needs matching kernel patches. Other patches change clock limits or unlock extra compute units. The only profile, `safe`, keeps factory settings.

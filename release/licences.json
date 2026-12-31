@@ -2,7 +2,7 @@
   "reviewed": {
     "bc250": {
       "bootstrapSha256": "03a63bf9e515e11c30aeff2ed038a5c5e0c1bd3147301ab32f7dcff98c21093b",
-      "outputsSha256": "eb007ccaffe4da41ec5d46abead258c27ab5f17f10ae0dcc67adcdd7034defc1"
+      "outputsSha256": "c49ce9bcd25c7f33cebd3277bc61c60b529637eb524f2c72e9d21095558cd264"
     },
     "vm": {
       "bootstrapSha256": "83bdfcdb94f595ba525eb869997187e9898d4201cd3c7655a19da71e7d59c125",
@@ -39,9 +39,9 @@
       "decision": "absent"
     },
     "deck": {
-      "source": "Jovian jupiter-hw-support and steamdeck-firmware 20261028.1, jupiter-dock-updater-bin 20261116.01.",
+      "source": "Jovian steamdeck-firmware 20261028.1 and jupiter-dock-updater-bin 20261116.01.",
       "licence": "Renesas proprietary restrictions. BIOS, controller firmware and dock updater rights unresolved.",
-      "evidence": "SteamOS Manager brings in share/jupiter_bios and share/jupiter_controller_fw_updater/RA_bootloader_updater/linux_host_tools/rfp-linux-x64. See License_Agreement.txt sections 2.1 to 2.4 and 3.3. Installed rfp-cli and libRFP.so differ from upstream. The dock updater README refers to an NDA.",
+      "evidence": "Before the SteamOS Manager override, the image contained share/jupiter_bios and share/jupiter_controller_fw_updater/RA_bootloader_updater/linux_host_tools/rfp-linux-x64. See License_Agreement.txt sections 2.1 to 2.4 and 3.3. Installed rfp-cli and libRFP.so differed from upstream. The dock updater README refers to an NDA.",
       "obligations": "Remove the tools and firmware or obtain explicit permission to modify and redistribute them. Disabling hardware support does not remove the files.",
       "decision": "blocked"
     },
@@ -55,7 +55,7 @@
     "session": {
       "source": "Pinned Jovian packages, including gamescope-session 3.17.2-1 with the display and disk checks patched in nixos/modules/session.nix.",
       "licence": "Gamescope 3.17.2 BSD-2-Clause, SteamOS Manager 26.4.1 MIT, scx_lavd GPL-2.0-only. Other scripts and assets unresolved.",
-      "evidence": "The session script and galileo-mura 0.20 remain even in the VM. Only the board ships the real compositor, SteamOS Manager and scx-scheds 1.1.4.linux.steamos.2.",
+      "evidence": "The session script and galileo-mura 0.20 remain even in the VM. Only the board ships the real compositor, SteamOS Manager and scx-scheds 1.1.4.linux.steamos.2. The board keeps the shared storage and polkit scripts in jupiter-hw-support and holo-polkit-helpers 20261028.1.",
       "obligations": "Supply notices and matching GPL sources, patches and build scripts. Establish rights for the remaining session files.",
       "decision": "blocked"
     },

@@ -14,9 +14,12 @@ COMPONENTS = {
     "bootstrap": r"steam-jupiter-unwrapped-",
     "substitutes": r"(steam|steam-unwrapped|steamwebhelper|gamescope)$",
     "proton": r"(proton|wine|dxvk|vkd3d)",
-    "deck": r"(steamdeck-firmware|jupiter-|holo-polkit-helpers)",
+    "deck": r"(steamdeck-firmware|jupiter-dock-updater-bin)",
     "theme": r"(steamdeck-hw-theme|holo-session-selection|jovian-updater-logo-helper)",
-    "session": r"(gamescope-[0-9]|gamescope-session-|steamos-manager-|scx-scheds-|galileo-mura-)",
+    "session": (
+        r"(gamescope-[0-9]|gamescope-session-|steamos-manager-|scx-scheds-|galileo-mura-"
+        r"|jupiter-hw-support-|holo-polkit-helpers-)"
+    ),
     "firmware": r"linux-firmware-",
     "regdb": r"wireless-regdb-",
     "kernel": r"linux-[0-9]",

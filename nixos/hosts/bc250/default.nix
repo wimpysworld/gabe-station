@@ -33,6 +33,10 @@ in
   # Keep the tools off PATH and the sensors out of the module tree. Probing
   # the NCT6687 can write registers even without a fan control service.
   system.extraDependencies = sensors ++ tools ++ [ pkgs.bc250-cec ];
+  system.forbiddenDependenciesRegexes = [
+    "-steamdeck-firmware"
+    "-jupiter-dock-updater-bin"
+  ];
   system.build.bc250Check = import ./checks.nix { inherit config pkgs sensors; };
   system.checks = [ config.system.build.bc250Check ];
 

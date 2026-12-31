@@ -77,7 +77,7 @@ To exercise those starts, run `nix build .#checks.x86_64-linux.update --print-bu
 
 `stage` and `verify` exit zero for a verified **private** release even when they print `Redistribution blocked`. Read `metadata/audit.json` for both runtime closures, the installer payload and the obligations in [licences.json](../release/licences.json). For a Nix build directory with the `system` and `installer` roots, `python3 -B release/audit.py BUILD` prints the report and exits 1 for unresolved rights. Missing or stale evidence, unexpected compatibility tools or signs of Steam account data fail the inventory and stop staging.
 
-Keep both builds private. The BC-250 bootstrap contains the Steam client, not just a launcher. Distribution rights remain unresolved for the client, Valve artwork, Steam Deck firmware and modified Renesas tools. The Linux firmware collection lacks notices and has unresolved source obligations. The VM uses substitutes, but both builds still need a review of sources, notices and assets. The reviewed builds contain no Proton payload.
+Keep both builds private. The BC-250 bootstrap contains the Steam client, not just a launcher. Distribution rights remain unresolved for the client and Valve artwork. The Linux firmware collection lacks notices and has unresolved source obligations. The VM uses substitutes, but both builds still need a review of sources, notices and assets. The reviewed builds contain no Proton payload.
 
 ## Slot identity
 
