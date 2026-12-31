@@ -14,6 +14,14 @@ Ordinary builds have updates off. There is no public feed, approved production U
 - The updater installs only a release that is newer than every complete release on the disk. An old signed list therefore cannot downgrade the console. To go back, use `gabectl rollback`. It starts the previous release from the disk and needs no network.
 - The updater writes no more than the size of the free slot. It publishes nothing if a file does not fit or its hash is wrong.
 
+## Release notes
+
+To include notes in a private release, commit `release/notes/<board>/<channel>/<version>.txt` before staging. Write one or two lines of up to 64 printable ASCII characters each. Use LF line endings and no leading or trailing spaces. A final LF is optional.
+
+`lib.buildRelease` puts the same text in the daemon configuration inside the signed store and in `metadata/index.json` as `releaseNotes`. Missing or invalid text leaves the field out. Reading the installed notes needs no network, including after a rollback.
+
+During a check or stage the updater fetches only `SHA256SUMS`, `SHA256SUMS.gpg` and `index.json` from `metadata/` for the notes. Each request has a five-second timeout and a 64 KiB limit. The updater checks the detached signature with the configured keyring, then checks the index hash, board, channel, version and text. It keeps the result in `/run/gabe-station/notes.json` until the next request or shutdown. A feed without verified notes still works. The signed store and kernel pair determine whether the console can install the update.
+
 ## Rehearse a private release
 
 Use Nix with flakes and an `x86_64-linux` builder. The commands need Bash, GNU `sort` for version ordering, Python 3.11 or later and GnuPG (`gpg` and `gpgv`). Start a fresh shell at the root of a clean Git checkout. The URL points to the host from QEMU. The commands build and check local files without starting a server.

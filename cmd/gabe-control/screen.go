@@ -26,6 +26,9 @@ func (c *centre) Draw(_ *guigui.Context, bounds *guigui.WidgetBounds, dst *ebite
 	v.label(m.Page.String(), 392, 166, 540, 38, 730, white, text.AlignStart)
 	if len(m.Actions) > 0 {
 		v.actions(m)
+		if m.Page == control.Updates {
+			c.releaseNotes(v)
+		}
 	} else {
 		r := control.PanelBounds(w, h)
 		if v.focus == r {
@@ -279,12 +282,22 @@ func (v canvas) actions(m *control.Model) {
 	v.label(info, 1224, 166, 600, 22, 570, colour, text.AlignEnd)
 	offset := m.ActionOffset()
 	for i, a := range m.Actions[offset:min(len(m.Actions), offset+4)] {
-		r := control.ActionBounds(v.w, v.h, i)
+		r := m.ActionBounds(v.w, v.h, i)
 		fg, sub := v.button(r, panel), soft
 		if r == v.focus {
 			sub = ink
 		} else if a.Disabled {
 			fg, sub = dim, dim
+		}
+		if m.Page == control.Updates {
+			y := 233 + i*60
+			v.label(a.Label, 416, y, 212, 22, 680, fg, text.AlignStart)
+			description := a.Description
+			if a.Disabled {
+				description = "Unavailable"
+			}
+			v.label(description, 640, y, 560, 19, 480, sub, text.AlignStart)
+			continue
 		}
 		y := 247 + i*90
 		v.label(a.Label, 416, y-14, 636, 23, 680, fg, text.AlignStart)
@@ -295,6 +308,28 @@ func (v canvas) actions(m *control.Model) {
 	}
 	if len(m.Actions) > 4 {
 		v.label(fmt.Sprintf("%d of %d", m.Focus+1, len(m.Actions)), 1224, 596, 168, 19, 600, soft, text.AlignEnd)
+	}
+}
+
+func (c *centre) releaseNotes(v canvas) {
+	s := c.model.Status
+	draw := func(title, notes string, y int) {
+		v.label(title, 392, y, 832, 21, 650, cyan, text.AlignStart)
+		p := v.rect(392, y+14, 0, 0).Min
+		var op text.DrawOptions
+		op.GeoM.Translate(float64(p.X), float64(p.Y))
+		op.LineSpacing = 24 * v.scale
+		op.ColorScale.ScaleWithColor(white)
+		f := &text.GoTextFace{Source: c.mono, Size: 20 * v.scale}
+		text.Draw(v.dst, cmp.Or(notes, "Release notes unavailable"), f, &op)
+	}
+	draw("Installed release "+s.Release, s.ReleaseNotes, 402)
+	state, version, _ := strings.Cut(s.Update, " ")
+	switch state {
+	case "available":
+		draw("Offered release "+version, s.UpdateNotes, 484)
+	case "staged":
+		draw("Staged release "+version, s.UpdateNotes, 484)
 	}
 }
 

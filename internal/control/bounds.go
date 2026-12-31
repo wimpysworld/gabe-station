@@ -18,7 +18,10 @@ func PanelBounds(w, h int) image.Rectangle {
 	return Scale(w, h, image.Rect(392, 208, 1224, 556))
 }
 
-func ActionBounds(w, h, index int) image.Rectangle {
+func (m *Model) ActionBounds(w, h, index int) image.Rectangle {
+	if m.Page == Updates {
+		return Scale(w, h, image.Rect(392, 208, 1224, 258).Add(image.Pt(0, 60*index)))
+	}
 	return Scale(w, h, image.Rect(392, 208, 1224, 286).Add(image.Pt(0, 90*index)))
 }
 
@@ -42,6 +45,6 @@ func (m *Model) Bounds(w, h int) image.Rectangle {
 	case len(m.Actions) == 0:
 		return PanelBounds(w, h)
 	default:
-		return ActionBounds(w, h, m.Focus-m.ActionOffset())
+		return m.ActionBounds(w, h, m.Focus-m.ActionOffset())
 	}
 }

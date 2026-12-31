@@ -127,6 +127,8 @@ type Status struct {
 	Trial bool `json:"trial"`
 	// Update is the last result of the updater, such as "staged 2".
 	Update        string            `json:"update,omitempty"`
+	ReleaseNotes  string            `json:"releaseNotes,omitempty"`
+	UpdateNotes   string            `json:"updateNotes,omitempty"`
 	Profile       string            `json:"profile"`
 	Profiles      map[string]string `json:"profiles"`
 	Tests         map[string]string `json:"tests"`

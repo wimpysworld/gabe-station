@@ -127,6 +127,9 @@ def metadata(build, objects, trust, revision, lock, identity):
         raise ValueError("Audited closure does not match the requested board")
     blockers = report["blockers"]
     index = dict(identity, revision=revision, lock=lock, files=files, blockers=blockers)
+    notes = build / "notes.json"
+    if notes.exists() and (text := json.loads(notes.read_bytes()).get("releaseNotes")):
+        index["releaseNotes"] = text
     return {
         "index.json": json.dumps(index, sort_keys=True, indent=2).encode() + b"\n",
         "audit.json": json.dumps(report, sort_keys=True, indent=2).encode() + b"\n",

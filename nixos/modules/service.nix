@@ -34,7 +34,7 @@ let
 
   descriptions = lib.mapAttrs (_: operation: operation.description);
 
-  configuration = pkgs.writers.writeJSON "gabe-stationd.json" (
+  settings = pkgs.writers.writeJSON "gabe-stationd.json" (
     {
       inherit simulated;
       release = config.system.image.version;
@@ -47,6 +47,13 @@ let
       test = "load-3";
     }
   );
+  configuration =
+    if config.gabeStation.update.notes == null then
+      settings
+    else
+      pkgs.runCommand "gabe-stationd.json" { } ''
+        ${lib.getExe pkgs.jq} -s add ${settings} ${config.system.build.releaseNotes} > "$out"
+      '';
 
   # Lists the boot entries, because the updater has not run since the start of the console.
   list = pkgs.writeShellApplication {

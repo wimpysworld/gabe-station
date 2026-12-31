@@ -86,6 +86,17 @@ with TemporaryDirectory() as directory:
 
         feed = Path("r2/vm/stable/2")
         reject(lambda root: (root / feed / "SHA256SUMS.gpg").unlink())
+        notes = {"releaseNotes": "Fixes a crash when leaving a game."}
+        (build / "notes.json").write_text(json.dumps(notes))
+
+        def alter_notes(root):
+            path = root / feed / "metadata/index.json"
+            index = json.loads(path.read_bytes())
+            assert index["releaseNotes"] == notes["releaseNotes"]
+            index["releaseNotes"] = "Other notes"
+            path.write_text(json.dumps(index, sort_keys=True, indent=2) + "\n")
+
+        reject(alter_notes)
         reject(lambda root: (root / feed / "installer.raw.zst").unlink())
         reject(
             lambda root: (root / feed / "gabe-station-vm-stable_2.store").write_bytes(
