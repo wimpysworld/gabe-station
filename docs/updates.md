@@ -79,6 +79,25 @@ To exercise those starts, run `nix build .#checks.x86_64-linux.update --print-bu
 
 Keep both builds private. The BC-250 bootstrap contains the Steam client, not just a launcher. Distribution rights remain unresolved for the client and Valve artwork. The Linux firmware collection lacks notices and has unresolved source obligations. The VM uses substitutes, but both builds still need a review of sources, notices and assets. The reviewed builds contain no Proton payload.
 
+## Switch and withdraw a local offer
+
+Use a fresh [transfer target](#transfer-a-release-locally) and a disposable VM with substitutes. Leave the staging mirror's symlink and the retained BC-250 candidate alone. Serve only the target's `r2/` through a local host that [resolves the pointer](../cloudflare/README.md#resolve-the-current-feed) at the URL in the image.
+
+1. Transfer `vm/development` release 1. Stop unless the transfer verifies both layouts and both signatures against independent trust on read-back. Write the ASCII version and one LF to a temporary regular file beside `$work/target/r2/vm/development/current`. Rename it atomically to `current`. Start the guest on 1 and record a save's checksum.
+2. Transfer 2. Copy the target to a disposable directory, damage only the copy of the kernel image for 2 and repeat the transfer to that copy. Verification must fail. Check that `current` still selects the complete feed for 1. Repeat the transfer to the intact target. Only on success, switch to 2 as above.
+3. Run `gabectl stage` in the guest, restart and wait for `gabectl status` to show `2 (confirmed)`. Remove only the target's `current` file. Keep both versions. Check that `gabectl check` reports `offline`, with no fallback to 1. Withdrawal leaves staged and installed releases on disk.
+4. Disconnect the guest, run `gabectl rollback` and restart. Check that 1 starts with the save intact and 2 stays rejected. Do not point the feed back to 1.
+5. Build and sign a correction newer than every complete release on disk, including rejected 2. Reconnect the guest. At its fixed development URL, serve two disposable feeds in turn: release 3 without its store, then the signed checksums for 3 from another channel. Run `gabectl stage` against each. Check that `gabectl status` still shows `Next: 1`. The exit code alone does not tell you which release will start.
+6. Transfer and offer the intact development release 3 as above. Run `gabectl stage`, check for `staged 3`, disconnect and restart. In QEMU with substitutes, 3 passed its trial offline and the save checksum matched.
+
+If the console cannot start, connect a keyboard and hold the space bar during startup. Choose the previous release or its `(Safe)` entry to disable experiments. If neither release starts, follow the [repair guide](../wiki/Install-and-repair.md#install-or-repair). See [offline recovery](../wiki/Updates-and-recovery.md#go-back-to-the-previous-release).
+
+Test each board and channel separately. The image fixes the feed URL and the signed filenames include the board and channel. Across VM release 3 for `development`, `testing` and `stable`, only `public.gpg` matched. Both compressed images, the EFI image, the store and all other metadata differed. Never relabel a release.
+
+For [WW-1326](https://linear.app/wimpress/issue/WW-1326), record the board, channel, version, feed URL, revision, locked inputs and independently checked signing key fingerprint. List each destination path, byte count and SHA-256 digest for every R2 object and GitHub asset: `disk.raw.zst`, `installer.raw.zst`, the `.efi` and `.store` pair, both checksum lists and signatures, `index.json`, `audit.json` and `public.gpg`.
+
+Attach the verification results, offline recovery instructions, physical board acceptance, redistribution clearance and explicit approval for those exact files. Copy the approved bytes unchanged. Do not rebuild or sign again. If any digest changes, obtain fresh evidence and approval.
+
 ## Slot identity
 
 - The release version names both parts: `gabe-station_<version>.efi` on the EFI partition, and the partition label `store_<version>`.
