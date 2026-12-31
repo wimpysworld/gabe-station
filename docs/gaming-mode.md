@@ -34,7 +34,7 @@ On the development host, the Control Centre ran under Jovian's headless Gamescop
 The `bc250` system also ran once by hand in QEMU, with the real Steam client and Gamescope (`--backend headless`), on a new disk and without an account:
 
 - With a network, the client updated itself and showed its sign-in screen. Its interface ran after about 80 seconds.
-- Without a network, its interface ran after about 20 seconds, from the client in the release. Only black pictures were recorded, so what the player sees offline is not known.
+- Without a network, the interface of the bundled client ran after about 20 seconds. The headless captures were black. A [later QEMU test](#separate-qemu-checks) showed the setup screens without a network adapter. Nobody has checked this on a BC-250.
 
 ## Gaming Mode in the development VM
 
@@ -114,11 +114,37 @@ Change to Steamix if Jovian no longer builds on the nixpkgs release that Gabe St
 
 ## Tests that need the real client
 
-A substitute client cannot answer these questions. They need a BC-250 or another computer with an AMD graphics processor:
+### QEMU walkthrough
+
+Follow [Gaming Mode in a window](development.md#gaming-mode-in-a-window) to start `just play` with a fresh disk. Keep the same state directory for every restart.
+
+1. Choose a language and time zone. Check whether Steam needs any network settings. Let the client update itself and wait for sign-in.
+2. Check that you hear sound and can use the keyboard and mouse. Sign in privately and open the library. Install and play a game that supports offline play and local saves.
+3. Restart the guest. Check that Steam opens the library without asking you to sign in again. Under **Non-Steam**, look for exactly one **Gabe Station Control Centre** shortcut with artwork.
+4. Launch the shortcut. Without clicking, use the arrow keys to select a menu and press <kbd>Enter</kbd> to open it. Press <kbd>Esc</kbd> twice, once to return to the main menu and once to close the Control Centre. Check that the arrow keys move the selection in Steam without a mouse click.
+5. Make a local save in the game and quit. Choose **Go Offline** in Steam, restart the guest and load the same save.
+
+In `just play` from [pull request #29](https://github.com/wimpysworld/gabe-station/pull/29), the tester heard sound and used the keyboard and mouse. The tester signed in, opened the library and installed and played a game. After a restart, Steam remembered the account without another sign-in. The tester found one shortcut with artwork, navigated the Control Centre and returned to a responsive Steam interface.
+
+The tester reopened the same local save after **Go Offline** and a restart. Steam was in Offline Mode with the virtual network adapter still present. The tester did not record the client build or the game version.
+
+### Separate QEMU checks
+
+An earlier experiment used commit `ff408d6` with local guest overrides, NixOS `26.11.20261227.6aa7b2c`, Linux `6.18.71`, Gamescope `3.17.2` and QEMU `11.1.2`. Nobody signed in. The standard `just play` launcher accepts no extra QEMU arguments and supplies no gamepad.
+
+- **Online setup:** QEMU supplied virtual Ethernet through network address translation. Steam needed no manual network settings and updated itself from build `1792618285` to `1797911173` before sign-in.
+- **First start without a network:** With a fresh disk and no virtual network adapter (`-nic none`), Steam offered language and time zone selection, then showed **No networks found**.
+- **Controller reconnection:** This check needs an instrumented guest. At sign-in, create a virtual Xbox 360 gamepad with `uinput` inside the guest. From the account name field, press Down on the D-pad. Remove the virtual device, recreate it and press Up. Down selected the password field and Up returned to the account name after reconnection. This check did not test controller focus in the Control Centre.
+
+For each run, record the image revision, guest and client versions, QEMU, Gamescope, controller and game versions where available. Keep account details private. For a failure, record the starting state, steps, expected result and what happened instead.
+
+### Checks on hardware
+
+These checks still need a BC-250 or another computer with an AMD graphics processor:
 
 - Does Gamescope start on the board without `--backend headless`, and do games use its Vulkan layer in 32-bit and 64-bit form?
 - Does the power menu still show "Switch to Desktop", and does it have no effect?
 - Does Steam Settings show the update, its progress and its failure to a player who has signed in?
-- After first sign-in and a client restart, does **Gabe Station Control Centre** appear once under **Non-Steam** with its artwork? Launch it, check that it receives controller input, then press <kbd>B</kbd> at its main menu and check that focus returns to Steam.
+- Launch the Control Centre from **Non-Steam**. Without clicking, use the D-pad and <kbd>A</kbd> to open a menu. Press <kbd>B</kbd> at the main menu. Does the D-pad move the selection in Steam again?
 - Can the player set up Wi-Fi in the first start, when there is no network?
 - Do controller pairing, sound over HDMI, variable refresh rate and HDR work?
