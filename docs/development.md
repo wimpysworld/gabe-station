@@ -44,6 +44,16 @@ nix build .#gabe-control
 
 Run `./result/bin/gabe-control` in a graphical session with X11 or XWayland. The Control Centre needs [`gabe-stationd`](service.md) on the system bus to read the console status and run operations.
 
+To compare layouts without a console or `gabe-stationd`, run this in the development shell:
+
+```sh
+just control-gallery baseline
+```
+
+The recipe runs the Control Centre renderer on a private X display with synthetic console data and sanitised diagnostics. Open `~/Volatile/gabe-station/control-centre/baseline/index.html` to compare screenshots at 720p, 1080p and 2160p.
+
+After a change, run `just control-gallery revision` to keep the baseline. Reusing a name overwrites the matching screenshots and index.
+
 The image includes the Control Centre. See [Gaming Mode](gaming-mode.md) for the Steam shortcut, the maintenance screen and the checks that need a signed-in client.
 
 ## Run the virtual machine
